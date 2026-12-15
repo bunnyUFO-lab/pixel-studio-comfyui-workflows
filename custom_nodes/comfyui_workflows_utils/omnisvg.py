@@ -219,7 +219,7 @@ class OmniSVGCodec:
         if token == COLOR_TOKEN_START + 1:
             return "currentColor"
         idx = token - (COLOR_TOKEN_START + 2)
-        if idx < 0 or idx >= MAX_COLOR_TOKENS:
+        if idx < 0 or idx >= MAX_COLOR_TOKENS - 2:
             return "#808080"
         r, g, b = (idx >> 8) & 0xF, (idx >> 4) & 0xF, idx & 0xF
         return "#%02x%02x%02x" % ((r << 4) | r, (g << 4) | g, (b << 4) | b)
@@ -240,7 +240,9 @@ class OmniSVGCodec:
             elif kind == 2:
                 parts.append("C " + " ".join(_num(v) for v in row[8:14]))
             elif kind == 3:
-                parts.append("A " + " ".join([_num(row[1]), _num(row[2]), _num(row[3]), str(int(row[4])), str(int(row[5])),
+                large = "1" if row[4] >= 0.5 else "0"
+                sweep = "1" if row[5] >= 0.5 else "0"
+                parts.append("A " + " ".join([_num(row[1]), _num(row[2]), _num(row[3]), large, sweep,
                                               _num(row[12]), _num(row[13])]))
             elif kind == 6:
                 if row[12] != 0 or row[13] != 0:
@@ -298,6 +300,9 @@ DRAWABLE = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon"}
 MAX_SVG_BYTES = 4 * 1024 * 1024
 
 
+FORBIDDEN_ATTR_VAL = re.compile(r"(?:\b(?:javascript|vbscript|data)\s*:|url\s*\(\s*['\"]?(?!#))", re.IGNORECASE)
+
+
 def sanitize_svg(text):
     """The first complete <svg>...</svg> in `text`, checked: well-formed XML, only drawing elements (no script, style,
     image or foreignObject), no entities or event handlers, at least one shape, an xmlns. Raises OmniSVGError otherwise."""
@@ -322,6 +327,13 @@ def sanitize_svg(text):
         tag = el.tag.rsplit("}", 1)[-1] if isinstance(el.tag, str) else ""
         if tag not in ALLOWED_TAGS:
             raise OmniSVGError(f"the SVG uses <{tag}>, which is not a drawing element")
+        for ak, av in el.attrib.items():
+            ak_local = ak.rsplit("}", 1)[-1].lower()
+            av_str = str(av)
+            if ak_local.startswith("on") or FORBIDDEN_ATTR_VAL.search(av_str):
+                raise OmniSVGError(f"the SVG contains a forbidden attribute ({ak_local})")
+            if ak_local == "href" and not av_str.strip().startswith("#"):
+                raise OmniSVGError("the SVG contains an external href")
         if tag in DRAWABLE and (tag != "path" or (el.get("d") or "").strip()):
             shapes += 1
     if shapes == 0:
@@ -435,8 +447,9 @@ def generate(kind, model_name, prompt=None, image=None, **settings):
     codec = OmniSVGCodec(MODELS[model_name]["size"])
 
     device = mm.get_torch_device()
-    dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
-    model = None
+    dtype = (torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported())
+             else (torch.float16 if device.type == "cuda" else torch.float32))
+    model = inputs = out = None
     try:
         mm.unload_all_models()                  # the weights need the card: let go of whatever ComfyUI keeps loaded
         mm.soft_empty_cache()
@@ -464,7 +477,7 @@ def generate(kind, model_name, prompt=None, image=None, **settings):
         mm.throw_exception_if_processing_interrupted()
         generated = out[:, inputs["input_ids"].shape[1]:].cpu().tolist()
     finally:
-        del model
+        del model, inputs, out
         gc.collect()
         try:
             mm.soft_empty_cache()
@@ -486,7 +499,7 @@ def generate(kind, model_name, prompt=None, image=None, **settings):
         if preview is not None and preview.mean() * 255 > EMPTY_RENDER_MEAN:
             reasons.append("blank picture")
             continue
-        return svg, len(generated)
+        return svg, len(generated), preview
     raise OmniSVGError(f"OmniSVG produced no usable SVG in {len(generated)} candidate(s) ({'; '.join(sorted(set(reasons)))}). "
                        "Try another seed, more candidates, a higher max_tokens, or a clearer prompt / cleaner input image.")
 
@@ -525,9 +538,9 @@ class OmniSVGImageToSVG:
 
     def run(self, image, model, max_tokens, temperature, top_p, top_k, repetition_penalty, candidates, seed):
         arr = image[0].detach().cpu().numpy().astype(np.float32)
-        svg, _ = generate("image", model, image=arr, max_tokens=max_tokens, temperature=temperature, top_p=top_p, top_k=top_k,
-                          repetition_penalty=repetition_penalty, candidates=candidates, seed=seed)
-        return _result(svg)
+        svg, _, preview = generate("image", model, image=arr, max_tokens=max_tokens, temperature=temperature, top_p=top_p, top_k=top_k,
+                                   repetition_penalty=repetition_penalty, candidates=candidates, seed=seed)
+        return _result(svg, preview)
 
 
 class OmniSVGTextToSVG:
@@ -545,12 +558,13 @@ class OmniSVGTextToSVG:
     DESCRIPTION = "OmniSVG: writes an SVG of semantic paths from a text description. Weights are read from models/omnisvg only."
 
     def run(self, prompt, model, max_tokens, temperature, top_p, top_k, repetition_penalty, candidates, seed):
-        svg, _ = generate("text", model, prompt=prompt, max_tokens=max_tokens, temperature=temperature, top_p=top_p, top_k=top_k,
-                          repetition_penalty=repetition_penalty, candidates=candidates, seed=seed)
-        return _result(svg)
+        svg, _, preview = generate("text", model, prompt=prompt, max_tokens=max_tokens, temperature=temperature, top_p=top_p, top_k=top_k,
+                                   repetition_penalty=repetition_penalty, candidates=candidates, seed=seed)
+        return _result(svg, preview)
 
 
-def _result(svg):
+def _result(svg, preview=None):
     import torch
-    preview = render_preview(svg)
+    if preview is None:
+        preview = render_preview(svg)
     return (svg, torch.from_numpy(preview if preview is not None else placeholder_preview()))

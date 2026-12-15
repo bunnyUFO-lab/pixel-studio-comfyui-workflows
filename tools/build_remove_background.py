@@ -50,18 +50,22 @@ node, link = g.node, g.link
 
 node(1, "LoadImage", [0, 0], [400, 420], outputs=[out("IMAGE", "IMAGE"), out("MASK", "MASK")],
      widgets=["example.png", "image"], title="Input image", color=BLUE)
-node(2, "BiRefNetMatte", [440, 0], [360, 180], inputs=[inp("image", "IMAGE")],
+node(8, "JoinImageWithAlpha", [440, 0], [360, 46], inputs=[inp("image", "IMAGE"), inp("alpha", "MASK")],
+     outputs=[out("IMAGE", "IMAGE")], title="Keep input transparency")
+node(2, "BiRefNetMatte", [440, 90], [360, 180], inputs=[inp("image", "IMAGE")],
      outputs=[out("image", "IMAGE"), out("mask", "MASK")], widgets=[MODEL, DEFRINGE, DEFRINGE_RADIUS, ALPHA_CUTOFF],
      title="Remove background (BiRefNet MIT)", color=YELLOW, props=models(BIREFNET_GENERAL, BIREFNET_HR))
 node(3, "SaveImage", [840, 0], [420, 460], inputs=[inp("images", "IMAGE")], widgets=[PNG_PREFIX],
      title="Save transparent PNG (output/cutout/)", color=GREEN)
 node(4, "SaveTransparentImage", [1300, 0], [320, 120], inputs=[inp("images", "IMAGE")],
      widgets=[WEBP_PREFIX, "webp (lossless)"], title="Save lossless WebP (output/cutout/webp/)", color=GREEN)
-node(5, "MaskToImage", [440, 220], [360, 26], inputs=[inp("mask", "MASK")], outputs=[out("IMAGE", "IMAGE")])
-node(6, "PreviewImage", [440, 280], [360, 300], inputs=[inp("images", "IMAGE")], title="Matte (white = kept)")
+node(5, "MaskToImage", [440, 310], [360, 26], inputs=[inp("mask", "MASK")], outputs=[out("IMAGE", "IMAGE")])
+node(6, "PreviewImage", [440, 370], [360, 300], inputs=[inp("images", "IMAGE")], title="Matte (white = kept)")
 node(7, "Note", [0, 470], [460, 700], widgets=[NOTE], title="READ ME", props={})
 
-link(1, 0, 2, 0)
+link(1, 0, 8, 0)
+link(1, 1, 8, 1)
+link(8, 0, 2, 0)
 link(2, 0, 3, 0)
 link(2, 0, 4, 0)
 link(2, 1, 5, 0)

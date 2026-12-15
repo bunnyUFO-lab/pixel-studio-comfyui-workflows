@@ -8,11 +8,12 @@ timm==1.0.22
 
 # OmniSVG preview picture (SVGs are drawn with cairosvg; without it the node still returns the SVG and a grey preview).
 # CairoSVG is LGPL-3.0, used as a separate library and not shipped here; it needs libcairo2 (installed in the Dockerfile).
-# Listed with its dependencies because of --no-deps (pillow and cffi are already in the image).
+# Listed with its dependencies because of --no-deps (pillow is already in the image).
 cairosvg==2.7.1
 cairocffi==1.7.1
 cssselect2==0.7.0
 tinycss2==1.3.0
 webencodings==0.5.1
 defusedxml==0.7.1
-cffi>=1.1
+cffi==1.17.1
+pycparser==2.22

@@ -1,8 +1,8 @@
 {
   "id": "6951ef45-e1e3-5a30-8eb8-614b6fade850",
   "revision": 0,
-  "last_node_id": 7,
-  "last_link_id": 5,
+  "last_node_id": 8,
+  "last_link_id": 7,
   "nodes": [
     {
       "id": 1,
@@ -31,7 +31,10 @@
         {
           "name": "MASK",
           "type": "MASK",
-          "links": []
+          "links": [
+            2
+          ],
+          "slot_index": 1
         }
       ],
       "properties": {
@@ -46,15 +49,15 @@
       "bgcolor": "#335"
     },
     {
-      "id": 2,
-      "type": "BiRefNetMatte",
+      "id": 8,
+      "type": "JoinImageWithAlpha",
       "pos": [
         440,
         0
       ],
       "size": [
         360,
-        180
+        46
       ],
       "flags": {},
       "order": 2,
@@ -64,6 +67,47 @@
           "name": "image",
           "type": "IMAGE",
           "link": 1
+        },
+        {
+          "name": "alpha",
+          "type": "MASK",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            3
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "JoinImageWithAlpha"
+      },
+      "title": "Keep input transparency"
+    },
+    {
+      "id": 2,
+      "type": "BiRefNetMatte",
+      "pos": [
+        440,
+        90
+      ],
+      "size": [
+        360,
+        180
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 3
         }
       ],
       "outputs": [
@@ -71,8 +115,8 @@
           "name": "image",
           "type": "IMAGE",
           "links": [
-            2,
-            3
+            4,
+            5
           ],
           "slot_index": 0
         },
@@ -80,7 +124,7 @@
           "name": "mask",
           "type": "MASK",
           "links": [
-            4
+            6
           ],
           "slot_index": 1
         }
@@ -138,13 +182,13 @@
         460
       ],
       "flags": {},
-      "order": 5,
+      "order": 6,
       "mode": 0,
       "inputs": [
         {
           "name": "images",
           "type": "IMAGE",
-          "link": 2
+          "link": 4
         }
       ],
       "outputs": [],
@@ -170,13 +214,13 @@
         120
       ],
       "flags": {},
-      "order": 6,
+      "order": 7,
       "mode": 0,
       "inputs": [
         {
           "name": "images",
           "type": "IMAGE",
-          "link": 3
+          "link": 5
         }
       ],
       "outputs": [],
@@ -196,20 +240,20 @@
       "type": "MaskToImage",
       "pos": [
         440,
-        220
+        310
       ],
       "size": [
         360,
         26
       ],
       "flags": {},
-      "order": 3,
+      "order": 4,
       "mode": 0,
       "inputs": [
         {
           "name": "mask",
           "type": "MASK",
-          "link": 4
+          "link": 6
         }
       ],
       "outputs": [
@@ -217,7 +261,7 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            5
+            7
           ],
           "slot_index": 0
         }
@@ -231,20 +275,20 @@
       "type": "PreviewImage",
       "pos": [
         440,
-        280
+        370
       ],
       "size": [
         360,
         300
       ],
       "flags": {},
-      "order": 4,
+      "order": 5,
       "mode": 0,
       "inputs": [
         {
           "name": "images",
           "type": "IMAGE",
-          "link": 5
+          "link": 7
         }
       ],
       "outputs": [],
@@ -281,12 +325,28 @@
       1,
       1,
       0,
-      2,
+      8,
       0,
       "IMAGE"
     ],
     [
       2,
+      1,
+      1,
+      8,
+      1,
+      "MASK"
+    ],
+    [
+      3,
+      8,
+      0,
+      2,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
       2,
       0,
       3,
@@ -294,7 +354,7 @@
       "IMAGE"
     ],
     [
-      3,
+      5,
       2,
       0,
       4,
@@ -302,7 +362,7 @@
       "IMAGE"
     ],
     [
-      4,
+      6,
       2,
       1,
       5,
@@ -310,7 +370,7 @@
       "MASK"
     ],
     [
-      5,
+      7,
       5,
       0,
       6,

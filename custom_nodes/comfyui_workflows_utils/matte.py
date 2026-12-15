@@ -44,7 +44,7 @@ def _as_float_rgb(rgb):
     a = a[..., :3]
     if a.dtype == np.uint8:
         return a.astype(np.float32) / 255.0
-    return np.clip(a.astype(np.float32), 0.0, 1.0)
+    return np.clip(np.nan_to_num(a.astype(np.float32), nan=0.0, posinf=1.0, neginf=0.0), 0.0, 1.0)
 
 
 def _as_float_matte(matte, shape):
@@ -55,7 +55,7 @@ def _as_float_matte(matte, shape):
         raise ValueError(f"matte must be {shape[0]} x {shape[1]} like the image, got shape {np.asarray(matte).shape}")
     if m.dtype == np.uint8:
         return m.astype(np.float32) / 255.0
-    return np.clip(m.astype(np.float32), 0.0, 1.0)
+    return np.clip(np.nan_to_num(m.astype(np.float32), nan=0.0, posinf=1.0, neginf=0.0), 0.0, 1.0)
 
 
 def _box_sum(a, r):
@@ -177,7 +177,7 @@ class BiRefNetMatte:
         return {"required": {
             "image": ("IMAGE",),
             "model": (list(BIREFNET_MODELS), {"default": "BiRefNet-general",
-                                              "tooltip": "BiRefNet-general (~0.9 GB, 1024 px) suits most pictures; BiRefNet_HR (~0.9 GB, 2048 px) keeps fine edges (hair, fur, thin lines) on big images but needs more VRAM and time."}),
+                                              "tooltip": "BiRefNet-general (0.44 GB, 1024 px) suits most pictures; BiRefNet_HR (0.44 GB, 2048 px) keeps fine edges (hair, fur, thin lines) on big images but needs more VRAM and time."}),
             "defringe": ("BOOLEAN", {"default": True,
                                      "tooltip": "Replace the colour of edge pixels (and of the transparent pixels around the subject) by the nearest solid colour of the subject, so no light or dark halo shows on another background."}),
             "defringe_radius": ("INT", {"default": 8, "min": 1, "max": 64,
@@ -202,7 +202,7 @@ class BiRefNetMatte:
         folder = local_model_dir(BIREFNET_FOLDER, model, BIREFNET_MODELS, BIREFNET_FILES, workflow="image/remove-background")
         device = mm.get_torch_device()
         use_half = device.type == "cuda"
-        net = None
+        net = mean = std = x = pred = None
         try:
             mm.free_memory((8 if info["size"] > 1024 else 3) * 1024 ** 3, device)
             from transformers import AutoModelForImageSegmentation
@@ -238,7 +238,7 @@ class BiRefNetMatte:
                 masks.append(rgba[..., 3])
             return (torch.from_numpy(np.stack(rgba_out)), torch.from_numpy(np.stack(masks)))
         finally:
-            del net
+            del net, mean, std, x, pred
             gc.collect()
             try:
                 mm.soft_empty_cache()

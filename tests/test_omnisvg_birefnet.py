@@ -648,5 +648,82 @@ with tempfile.TemporaryDirectory(prefix="omnitest-") as tmp:
     parsed = [m for m in text.splitlines() if m.startswith("  [")]
     check(all(line.split("]")[0].strip("[ ").strip() in ("ok", "missing", "partial", "optional", "unsafe") for line in parsed), "models.py list: every line carries a known status")
 
+# ============================================================================= Round 1 critic regressions
+# 1. File-level symlink escape in local_model_dir() + trailing newline rejection
+with tempfile.TemporaryDirectory(prefix="omnilocal-") as tmp:
+    t = Path(tmp)
+    mdir = t / "models"
+    moddir = mdir / "birefnet" / "BiRefNet-general"
+    moddir.mkdir(parents=True)
+    outside_py = t / "evil.py"
+    outside_py.write_text("print('nope')", encoding="utf-8")
+    (moddir / "config.json").write_text("{}", encoding="utf-8")
+    check(raises(ValueError, localmodels.local_model_dir, "birefnet", "BiRefNet-general\n", {"BiRefNet-general\n"}, ("config.json",), models_dir=mdir),
+          "local_model_dir refuses trailing newline in model name")
+    try:
+        os.symlink(outside_py, moddir / "birefnet.py")
+        check(raises(localmodels.MissingModelError, localmodels.local_model_dir, "birefnet", "BiRefNet-general",
+                     {"BiRefNet-general"}, ("config.json", "birefnet.py"), models_dir=mdir),
+              "local_model_dir refuses required_file symlink escaping target folder")
+    except OSError:
+        note("symlinks are not allowed here: file-level local_model_dir symlink check skipped")
+
+# 2. requirements-extra.txt pins cffi and pycparser for --no-deps
+req_extra = (ROOT / "docker" / "requirements-extra.txt").read_text(encoding="utf-8")
+check("cffi==" in req_extra and "pycparser==" in req_extra and "cffi>=" not in req_extra,
+      "requirements-extra.txt pins both cffi== and pycparser== cleanly")
+
+# 3. models.py optionality merge (required + optional -> required) & trailing newline rejection
+with tempfile.TemporaryDirectory(prefix="omnimod2-") as tmp:
+    t = Path(tmp)
+    wdir, mdir = t / "workflows", t / "models"
+    wdir.mkdir()
+    mdir.mkdir()
+    mod = load_models_module(wdir, mdir)
+    write_workflow(wdir, "demo/req", [repo_entry(name="Shared", optional=False)])
+    write_workflow(wdir, "demo/opt", [repo_entry(name="Shared", optional=True)])
+    dl = []
+    mod.download = lambda url, target: (dl.append(Path(target).name), Path(target).write_bytes(b"x"), True)[2]
+    rc, text = run_main(mod, "download", "demo/req", "demo/opt")
+    check(rc == 0 and len(dl) == 2 and "skipping optional" not in text,
+          "models.py download: later optional:true does not overwrite earlier optional:false")
+    write_workflow(wdir, "demo/nl", [repo_entry(repo="owner/model\n")])
+    rc, _ = run_main(mod, "list", "demo/nl")
+    check(rc != 0, "models.py refuses repo with trailing newline")
+    write_workflow(wdir, "demo/nlrev", [repo_entry(revision=REV + "\n")])
+    rc, _ = run_main(mod, "list", "demo/nlrev")
+    check(rc != 0, "models.py refuses revision with trailing newline")
+
+# 4. OmniSVGCodec color upper bound & arc flag normalization & sanitize_svg attrib checks
+check(omnisvg.OmniSVGCodec.color_name(omnisvg.COLOR_TOKEN_START + 2 + 4095) == "#ffffff", "color_name max 12-bit token is #ffffff")
+check(omnisvg.OmniSVGCodec.color_name(omnisvg.COLOR_TOKEN_START + 2 + 4096) == "#808080"
+      and omnisvg.OmniSVGCodec.color_name(omnisvg.COLOR_TOKEN_START + 2 + 4097) == "#808080",
+      "color_name rejects 4096/4097 overflow tokens instead of wrapping to #000000")
+arc_rows = np.array([
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 10],
+    [3, 20, 20, 45, 7, 99, 0, 0, 0, 0, 0, 0, 100, 100],
+], dtype=np.float32)
+arc_d = omnisvg.OmniSVGCodec.path_d(arc_rows)
+check("A 20 20 45 1 1 100 100" in arc_d, f"path_d normalizes arc flags to 0/1 ({arc_d})")
+check(raises(omnisvg.OmniSVGError, omnisvg.sanitize_svg,
+             '<svg xmlns="http://www.w3.org/2000/svg"><path fill="url(&#106;avascript:alert(1))" d="M 0 0 L 10 10"/></svg>'),
+      "sanitize_svg blocks XML-entity javascript: attribute bypass")
+check(raises(omnisvg.OmniSVGError, omnisvg.sanitize_svg,
+             '<svg xmlns="http://www.w3.org/2000/svg"><path fill="url(http://evil.example/x.svg#g)" d="M 0 0 L 10 10"/></svg>'),
+      "sanitize_svg blocks external url() attribute")
+check("<svg" in omnisvg.sanitize_svg(
+    '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop offset="0%"/></linearGradient></defs><path fill="url(#g)" d="M 0 0 L 10 10"/></svg>'),
+      "sanitize_svg allows local fragment url(#g)")
+
+# 5. NaN resilience in apply_alpha_matte & JoinImageWithAlpha in remove-background
+nan_img = np.ones((16, 16, 3), np.float32)
+nan_img[4, 4, 0] = np.nan
+nan_m = np.ones((16, 16), np.float32)
+nan_m[0, 0] = 0.0
+nan_out = matte.apply_alpha_matte(nan_img, nan_m, defringe=True)
+check(np.isfinite(nan_out).all(), "apply_alpha_matte handles NaN input pixels without poisoning defringe")
+check(any(n["type"] == "JoinImageWithAlpha" for n in WFS["image/remove-background"]["nodes"]),
+      "remove-background workflow wires JoinImageWithAlpha to preserve input transparency")
+
 print(f"{sum(RESULTS)}/{len(RESULTS)} passed")
 sys.exit(0 if all(RESULTS) else 1)

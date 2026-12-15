@@ -74,9 +74,9 @@ def safe_rel(value, what, where):
 
 def repo_spec(m, where):
     """Validate a {"repo", "revision", "files", ...} entry; returns the spec stored for it."""
-    if not REPO_NAME.match(str(m["repo"])):
+    if not REPO_NAME.fullmatch(str(m["repo"])):
         sys.exit(f"models: bad repo '{m['repo']}' in {where} (expected owner/name)")
-    if not REVISION.match(str(m.get("revision", ""))):
+    if not REVISION.fullmatch(str(m.get("revision", ""))):
         sys.exit(f"models: '{m['name']}' in {where} must pin a 40-character commit in 'revision' (not a branch)")
     files = m.get("files")
     if not isinstance(files, list) or not files:
@@ -163,7 +163,14 @@ def cmd_list(paths, with_optional=False):
 def cmd_download(paths, with_optional=False):
     todo = {}
     for path in paths:
-        todo.update(required_models(path))
+        for rel, spec in required_models(path).items():
+            if rel in todo:
+                merged = dict(spec)
+                if "optional" in todo[rel] or "optional" in spec:
+                    merged["optional"] = bool(todo[rel].get("optional")) and bool(spec.get("optional"))
+                todo[rel] = merged
+            else:
+                todo[rel] = dict(spec)
     skipped = [rel for rel, spec in todo.items() if spec.get("optional") and not with_optional and status(rel, spec) != "ok"]
     todo = {rel: spec for rel, spec in todo.items() if rel not in skipped}
     missing = {rel: spec for rel, spec in todo.items() if status(rel, spec) != "ok"}
