@@ -472,6 +472,21 @@ for size in ("4B", "8B"):
     check(codec.decode([cmd(omnisvg.CMD_MOVE), xy(0, 0)]) is None, f"{size}: a truncated command is dropped, not guessed")
     check(codec.decode([cmd(omnisvg.CMD_LINE), xy(5, 5), cmd(omnisvg.CMD_LINE), xy(9, 9), red]) is None, f"{size}: lines with no Move before them draw nothing")
     check(codec.decode([codec.coord_token_start + 40001]) is None, f"{size}: coordinate tokens past the 200 x 200 grid are padding")
+    # Stray or truncated command before a colour token must not swallow or drop the colour token
+    for label, tail in (
+        ("CMD_LINE", [cmd(omnisvg.CMD_LINE), red]),
+        ("CMD_MOVE", [cmd(omnisvg.CMD_MOVE), red]),
+        ("CMD_CURVE", [cmd(omnisvg.CMD_CURVE), xy(50, 50), red]),
+        ("CMD_ARC", [cmd(omnisvg.CMD_ARC), xy(10, 10), xy(80, 10), arc_param(0), arc_param(1), xy(90, 90), red]),
+    ):
+        stray = codec.decode([
+            cmd(omnisvg.CMD_MOVE), xy(0, 0), xy(10, 10),
+            cmd(omnisvg.CMD_LINE), xy(80, 10),
+            cmd(omnisvg.CMD_LINE), xy(80, 80),
+            *tail,
+        ])
+        check(stray is not None and 'fill="#ff0000"' in stray["svg"] and "4000" not in stray["svg"] and " A " not in stray["svg"],
+              f"{size}: malformed {label} before a colour token is skipped and preserves the colour")
     if size == "8B":
         svg8 = svg
     else:
@@ -515,6 +530,34 @@ new_style = {"^visual": "model.visual", r"^model(?!\.(language_model|visual))": 
 keys = omnisvg.convert_state_dict_keys({"transformer.model.layers.0.w": 1, "transformer.visual.blocks.0.x": 2, "transformer.lm_head.weight": 3}, new_style)
 check(keys == {"model.language_model.layers.0.w": 1, "model.visual.blocks.0.x": 2, "lm_head.weight": 3}, "state dict keys: wrapper prefix dropped, transformers' own renames applied")
 check(omnisvg.convert_state_dict_keys({"transformer.model.layers.0.w": 1}) == {"model.layers.0.w": 1}, "state dict keys: only the wrapper prefix dropped for older transformers")
+t5_expected = ["model.visual.patch_embed.proj.weight", "model.language_model.layers.0.w", "lm_head.weight"]
+t5_keys = omnisvg.convert_state_dict_keys(
+    {"transformer.model.layers.0.w": 1, "transformer.visual.patch_embed.proj.weight": 2, "transformer.lm_head.weight": 3},
+    None,
+    expected_keys=t5_expected,
+)
+check(t5_keys == {"model.language_model.layers.0.w": 1, "model.visual.patch_embed.proj.weight": 2, "lm_head.weight": 3},
+      "state dict keys: transformers 5.x layout inferred from expected_keys when _checkpoint_conversion_mapping is absent")
+t451_expected = ["visual.patch_embed.proj.weight", "model.layers.0.w", "lm_head.weight"]
+t451_keys = omnisvg.convert_state_dict_keys(
+    {"transformer.model.layers.0.w": 1, "transformer.visual.patch_embed.proj.weight": 2, "transformer.lm_head.weight": 3},
+    None,
+    expected_keys=t451_expected,
+)
+check(t451_keys == {"model.layers.0.w": 1, "visual.patch_embed.proj.weight": 2, "lm_head.weight": 3},
+      "state dict keys: transformers 4.51 layout kept unchanged when expected_keys has visual.* / model.*")
+already_t5 = omnisvg.convert_state_dict_keys(
+    {"model.language_model.layers.0.w": 1, "model.visual.patch_embed.proj.weight": 2, "lm_head.weight": 3},
+    None,
+    expected_keys=t5_expected,
+)
+check(already_t5 == {"model.language_model.layers.0.w": 1, "model.visual.patch_embed.proj.weight": 2, "lm_head.weight": 3},
+      "state dict keys: already-migrated transformers 5.x keys are not double-prefixed")
+check(set(omnisvg.filter_model_inputs({"input_ids": 1, "attention_mask": 2, "mm_token_type_ids": 3})) == {"input_ids", "attention_mask"},
+      "filter_model_inputs: drops mm_token_type_ids for text-only prompts")
+check(set(omnisvg.filter_model_inputs({"input_ids": 1, "attention_mask": 2, "pixel_values": 3, "image_grid_thw": 4, "mm_token_type_ids": 5}))
+      == {"input_ids", "attention_mask", "pixel_values", "image_grid_thw", "mm_token_type_ids"},
+      "filter_model_inputs: keeps mm_token_type_ids for multimodal image prompts (3D M-RoPE)")
 preview = omnisvg.render_preview(GOOD)
 check(preview is None or (preview.shape == (1, 512, 512, 3) and preview.dtype == np.float32), "render_preview: a picture with cairosvg, None (no crash) without it")
 check(omnisvg.placeholder_preview().shape == (1, 512, 512, 3), "the placeholder preview is a 512 x 512 RGB image")
