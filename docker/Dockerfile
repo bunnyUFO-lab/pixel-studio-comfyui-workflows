@@ -9,7 +9,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-venv python3-dev build-essential \
-        git ffmpeg aria2 curl ca-certificates libgl1 libglib2.0-0 \
+        git ffmpeg aria2 curl ca-certificates libgl1 libglib2.0-0 libcairo2 \
     && rm -rf /var/lib/apt/lists/* \
     && python3 -m venv /opt/venv
 

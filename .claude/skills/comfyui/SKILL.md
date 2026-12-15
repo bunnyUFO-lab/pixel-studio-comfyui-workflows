@@ -63,6 +63,7 @@ was a timestamp. **Subgraphs are not expanded**: keep repo workflows flat.
   Don't hand-edit `workflows/*.json`.
 - Use the helpers in `tools/comfy_workflow.py`: `Graph()`, `node(id, type, pos, size, inputs, outputs, widgets, title, mode, color, props)`, `link(src, slot, dst, slot)`, `inp`, `out`, colours, and shared model constants.
 - Conventions:
+  - A model a node loads from a folder (OmniSVG, BiRefNet) is listed as `repo_model(name, repo, revision, directory, files, optional=False)` (a pinned Hugging Face commit and the exact files, stored in `models/<directory>/<name>/`); `docker/models.py download --with-optional` also fetches the `optional` ones.
   - Every model loader node gets `props={"models": [{"name", "url", "directory"}]}`. `docker/models.py` downloads these and ComfyUI's missing-model dialog uses them.
   - Each workflow has a `Note` titled "READ ME".
   - Colours: blue for inputs, green for prompts and outputs, yellow for key settings.

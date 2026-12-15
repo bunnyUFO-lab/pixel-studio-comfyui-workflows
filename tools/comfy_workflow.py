@@ -44,6 +44,33 @@ QWEN_VAE = "qwen_image_2.1_vae_bf16.safetensors"
 BIREFNET = "birefnet.safetensors"
 BIREFNET_URL = "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
 
+
+def repo_model(name, repo, revision, directory, files, optional=False):
+    """A properties.models entry for a folder of files from a Hugging Face repo, pinned to one commit. docker/models.py
+    downloads exactly `files` into models/<directory>/<name>/ ("optional": only with --with-optional); the repo's own
+    nodes load them from there. Sizes in the comments are the whole folder."""
+    return {"name": name, "repo": repo, "revision": revision, "directory": directory, "files": list(files), "optional": optional}
+
+
+# BiRefNet by ZhengPeng7 (MIT) for the repo's own BiRefNetMatte node (alpha cut-out), loaded from models/birefnet/<name>/
+_BIREFNET_FILES = ["BiRefNet_config.py", "birefnet.py", "config.json", "model.safetensors"]
+BIREFNET_GENERAL = repo_model("BiRefNet-general", "ZhengPeng7/BiRefNet", "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
+                              "birefnet", _BIREFNET_FILES)                    # 0.44 GB, 1024 px
+BIREFNET_HR = repo_model("BiRefNet_HR", "ZhengPeng7/BiRefNet_HR", "a7a562f6fd16021180f2f4348f4de003a2d3d1e1",
+                         "birefnet", _BIREFNET_FILES, optional=True)         # 0.44 GB, 2048 px
+
+# OmniSVG 1.1 (OmniSVG, Apache-2.0) text/image -> SVG, loaded by the repo's own OmniSVG nodes from models/omnisvg/<name>/.
+# The checkpoints carry only config + weights; the tokenizer and image processor come from the Qwen2.5-VL repo (Apache-2.0
+# 7B; the files are identical in the 3B repo the 4B model was trained from).
+OMNISVG_4B = repo_model("OmniSVG1.1_4B", "OmniSVG/OmniSVG1.1_4B", "117d4c4541839e02943554fe71c0a0d54fcef819",
+                        "omnisvg", ["config.json", "pytorch_model.bin"])                      # 7.7 GB
+OMNISVG_8B = repo_model("OmniSVG1.1_8B", "OmniSVG/OmniSVG1.1_8B", "f45d8cb9622e3c8cf94076e871cf2a03ef79349d",
+                        "omnisvg", ["config.json", "pytorch_model.bin"], optional=True)       # 17.2 GB
+OMNISVG_PROCESSOR = repo_model("Qwen2.5-VL-processor", "Qwen/Qwen2.5-VL-7B-Instruct", "cc594898137f460bfe9f0759e9844b3ce807cfb5",
+                               "omnisvg", ["chat_template.json", "merges.txt", "preprocessor_config.json", "tokenizer.json",
+                                           "tokenizer_config.json", "vocab.json"])            # 11.5 MB
+
+
 # Z-Image Turbo (Tongyi-MAI, Apache-2.0) text-to-image, Comfy-Org repack
 ZIMAGE_HF = "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files"
 # 8-bit builds (int8 model 5.8 GB, fp8 text encoder 5.3 GB) instead of bf16 (11.5 + 7.5 GB): on the RTX 4090 the

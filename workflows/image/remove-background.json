@@ -1,0 +1,393 @@
+{
+  "id": "6951ef45-e1e3-5a30-8eb8-614b6fade850",
+  "revision": 0,
+  "last_node_id": 8,
+  "last_link_id": 7,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        400,
+        420
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [
+            2
+          ],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "title": "Input image",
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 8,
+      "type": "JoinImageWithAlpha",
+      "pos": [
+        440,
+        0
+      ],
+      "size": [
+        360,
+        46
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "name": "alpha",
+          "type": "MASK",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            3
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "JoinImageWithAlpha"
+      },
+      "title": "Keep input transparency"
+    },
+    {
+      "id": 2,
+      "type": "BiRefNetMatte",
+      "pos": [
+        440,
+        90
+      ],
+      "size": [
+        360,
+        180
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            4,
+            5
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "links": [
+            6
+          ],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "BiRefNetMatte",
+        "models": [
+          {
+            "name": "BiRefNet-general",
+            "repo": "ZhengPeng7/BiRefNet",
+            "revision": "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
+            "directory": "birefnet",
+            "files": [
+              "BiRefNet_config.py",
+              "birefnet.py",
+              "config.json",
+              "model.safetensors"
+            ],
+            "optional": false
+          },
+          {
+            "name": "BiRefNet_HR",
+            "repo": "ZhengPeng7/BiRefNet_HR",
+            "revision": "a7a562f6fd16021180f2f4348f4de003a2d3d1e1",
+            "directory": "birefnet",
+            "files": [
+              "BiRefNet_config.py",
+              "birefnet.py",
+              "config.json",
+              "model.safetensors"
+            ],
+            "optional": true
+          }
+        ]
+      },
+      "widgets_values": [
+        "BiRefNet-general",
+        true,
+        8,
+        0.0
+      ],
+      "title": "Remove background (BiRefNet MIT)",
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 3,
+      "type": "SaveImage",
+      "pos": [
+        840,
+        0
+      ],
+      "size": [
+        420,
+        460
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 4
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "cutout/cutout"
+      ],
+      "title": "Save transparent PNG (output/cutout/)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 4,
+      "type": "SaveTransparentImage",
+      "pos": [
+        1300,
+        0
+      ],
+      "size": [
+        320,
+        120
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 5
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveTransparentImage"
+      },
+      "widgets_values": [
+        "cutout/webp/cutout",
+        "webp (lossless)"
+      ],
+      "title": "Save lossless WebP (output/cutout/webp/)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 5,
+      "type": "MaskToImage",
+      "pos": [
+        440,
+        310
+      ],
+      "size": [
+        360,
+        26
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            7
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MaskToImage"
+      }
+    },
+    {
+      "id": 6,
+      "type": "PreviewImage",
+      "pos": [
+        440,
+        370
+      ],
+      "size": [
+        360,
+        300
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 7
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "title": "Matte (white = kept)"
+    },
+    {
+      "id": 7,
+      "type": "Note",
+      "pos": [
+        0,
+        470
+      ],
+      "size": [
+        460,
+        700
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "Remove background (alpha cut-out, BiRefNet MIT)\n\nInput image -> the same picture with a true alpha channel. Saved twice:\n  output/cutout/cutout_NNNNN_.png         transparent PNG\n  output/cutout/webp/cutout_NNNNN_.webp       lossless transparent WebP (smaller, same alpha)\nUse the cut-out on a DrawCraft board (or any layer): no solid background box. It also works as a first step before\nimage-to-svg/omnisvg (that workflow has the same node, switched on).\n\nModel: BiRefNet by ZhengPeng7, MIT licence, loaded only from models/birefnet/ (0.44 GB). Nothing is downloaded while\nComfyUI runs. Get it once with:\n  docker compose exec comfyui python /usr/local/bin/models.py download image/remove-background\nBiRefNet_HR (2048 px, same size, more VRAM and time, finer hair/fur/lines) is optional:\n  ... models.py download --with-optional image/remove-background     then pick model = BiRefNet_HR.\n\nSettings (yellow node):\n- defringe: replaces the colour of edge pixels (and of the transparent pixels around the subject) with the nearest solid\n  colour of the subject. This removes the white or dark halo a plain cut-out shows on another background. Turn it off for\n  glass, smoke or ghosts, whose soft parts are meant to show the background.\n- defringe_radius: how far (px) the first colour search reaches; it widens by itself where nothing solid is that close.\n  Raise it (16-32) for big images with wide soft edges.\n- alpha_cutoff: 0 keeps the soft matte (smooth edges). Above 0 the alpha becomes hard: opaque where the matte is at least\n  this value, transparent elsewhere. 0.5 gives crisp edges for pixel-art or vector use; a lower value keeps more of the\n  edge, a higher one eats into it.\n- model: BiRefNet-general (1024 px) for most pictures, BiRefNet_HR (2048 px) for big images with fine edges.\nThe mask preview shows the matte (white = kept). Needs a GPU with about 3 GB free (HR: about 8 GB)."
+      ],
+      "title": "READ ME"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      8,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      1,
+      1,
+      8,
+      1,
+      "MASK"
+    ],
+    [
+      3,
+      8,
+      0,
+      2,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      2,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      2,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      6,
+      2,
+      1,
+      5,
+      0,
+      "MASK"
+    ],
+    [
+      7,
+      5,
+      0,
+      6,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.8,
+      "offset": [
+        40,
+        60
+      ]
+    }
+  },
+  "version": 0.4
+}
