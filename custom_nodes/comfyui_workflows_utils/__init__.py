@@ -65,6 +65,8 @@ class SVGStats:
 
 from .edit import CropForMaskedEdit, MaskedEditComposite  # noqa: E402
 from .layered import LayeredVectorize  # noqa: E402
+from .matte import BiRefNetMatte, FlattenPadSquare, SaveTransparentImage  # noqa: E402
+from .omnisvg import OmniSVGImageToSVG, OmniSVGTextToSVG  # noqa: E402
 from .pixel import (CleanCutout, CleanVideoFrames, ClearSky, CropToStrip, GridCutout, HoldFigure, MakeTileable, PickEvenFrames, PixelArtCheck, Pixelize, RestoreSpriteCanvas, PrepareSpriteForVideo, RepixelateFrames, SaveDirections,  # noqa: E402
                     SaveSpriteSheet, SpriteAnimationPreview)
 from .prompts import PixelArtPrompt, SceneryPrompt, VectorArtPrompt  # noqa: E402
@@ -73,6 +75,11 @@ from .video import JoinVideoSegments, ResizeForWan, SegmentPrompt, VideoAnchorAn
 NODE_CLASS_MAPPINGS = {
     "SVGStats": SVGStats,
     "LayeredVectorize": LayeredVectorize,
+    "BiRefNetMatte": BiRefNetMatte,
+    "FlattenPadSquare": FlattenPadSquare,
+    "SaveTransparentImage": SaveTransparentImage,
+    "OmniSVGImageToSVG": OmniSVGImageToSVG,
+    "OmniSVGTextToSVG": OmniSVGTextToSVG,
     "WanSVIProConditioning": WanSVIProConditioning,
     "SegmentPrompt": SegmentPrompt,
     "ResizeForWan": ResizeForWan,
@@ -103,6 +110,11 @@ NODE_CLASS_MAPPINGS = {
 NODE_DISPLAY_NAME_MAPPINGS = {
     "SVGStats": "SVG Stats (shapes, file size)",
     "LayeredVectorize": "Layered Vectorize (flats, tones, ink, details)",
+    "BiRefNetMatte": "Remove Background (BiRefNet MIT, alpha + defringe)",
+    "FlattenPadSquare": "Flatten + Pad Square (on a flat colour)",
+    "SaveTransparentImage": "Save Transparent Image (PNG / lossless WebP)",
+    "OmniSVGImageToSVG": "OmniSVG Image to SVG (semantic paths)",
+    "OmniSVGTextToSVG": "OmniSVG Text to SVG (semantic paths)",
     "WanSVIProConditioning": "Wan SVI 2.0 Pro Conditioning (extend video)",
     "SegmentPrompt": "Segment Prompt (one line per segment)",
     "ResizeForWan": "Resize for Wan (longest side, /16)",

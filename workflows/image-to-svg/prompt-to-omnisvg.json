@@ -1,0 +1,402 @@
+{
+  "id": "22920356-9c3c-54c8-aa89-774d60fc13fb",
+  "revision": 0,
+  "last_node_id": 8,
+  "last_link_id": 6,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "PrimitiveStringMultiline",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        420,
+        200
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline"
+      },
+      "widgets_values": [
+        "a golden key icon, flat colours"
+      ],
+      "title": "Prompt (describe the SVG)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 2,
+      "type": "OmniSVGTextToSVG",
+      "pos": [
+        460,
+        0
+      ],
+      "size": [
+        380,
+        360
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "link": 1,
+          "widget": {
+            "name": "prompt"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SVG_String",
+          "type": "STRING",
+          "links": [
+            2,
+            4
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "preview",
+          "type": "IMAGE",
+          "links": [
+            6
+          ],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OmniSVGTextToSVG",
+        "models": [
+          {
+            "name": "OmniSVG1.1_4B",
+            "repo": "OmniSVG/OmniSVG1.1_4B",
+            "revision": "117d4c4541839e02943554fe71c0a0d54fcef819",
+            "directory": "omnisvg",
+            "files": [
+              "config.json",
+              "pytorch_model.bin"
+            ],
+            "optional": false
+          },
+          {
+            "name": "OmniSVG1.1_8B",
+            "repo": "OmniSVG/OmniSVG1.1_8B",
+            "revision": "f45d8cb9622e3c8cf94076e871cf2a03ef79349d",
+            "directory": "omnisvg",
+            "files": [
+              "config.json",
+              "pytorch_model.bin"
+            ],
+            "optional": true
+          },
+          {
+            "name": "Qwen2.5-VL-processor",
+            "repo": "Qwen/Qwen2.5-VL-7B-Instruct",
+            "revision": "cc594898137f460bfe9f0759e9844b3ce807cfb5",
+            "directory": "omnisvg",
+            "files": [
+              "chat_template.json",
+              "merges.txt",
+              "preprocessor_config.json",
+              "tokenizer.json",
+              "tokenizer_config.json",
+              "vocab.json"
+            ],
+            "optional": false
+          }
+        ]
+      },
+      "widgets_values": [
+        "a golden key icon, flat colours",
+        "OmniSVG1.1_4B",
+        1536,
+        0.5,
+        0.88,
+        50,
+        1.05,
+        2,
+        7,
+        "randomize"
+      ],
+      "title": "OmniSVG Text to SVG",
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 3,
+      "type": "TS_SVGStringToSVGBytesIO",
+      "pos": [
+        880,
+        0
+      ],
+      "size": [
+        300,
+        26
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "SVG_String",
+          "type": "STRING",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SVG",
+          "type": "SVG",
+          "links": [
+            3
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "TS_SVGStringToSVGBytesIO"
+      },
+      "title": "SVG text -> SVG"
+    },
+    {
+      "id": 4,
+      "type": "SaveSVGNode",
+      "pos": [
+        880,
+        80
+      ],
+      "size": [
+        420,
+        520
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "svg",
+          "type": "SVG",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "svg",
+          "type": "SVG",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveSVGNode"
+      },
+      "widgets_values": [
+        "svg/prompt_to_omnisvg"
+      ],
+      "title": "Save SVG (output/svg/)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 5,
+      "type": "SVGStats",
+      "pos": [
+        1340,
+        0
+      ],
+      "size": [
+        300,
+        70
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "SVG_String",
+          "type": "STRING",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": [
+            5
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "shapes",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "size_kb",
+          "type": "FLOAT",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SVGStats"
+      },
+      "title": "SVG Stats"
+    },
+    {
+      "id": 6,
+      "type": "PreviewAny",
+      "pos": [
+        1340,
+        110
+      ],
+      "size": [
+        340,
+        200
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 5
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "title": "Shapes & file size"
+    },
+    {
+      "id": 7,
+      "type": "PreviewImage",
+      "pos": [
+        1340,
+        350
+      ],
+      "size": [
+        340,
+        300
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 6
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "title": "OmniSVG preview (drawn SVG)"
+    },
+    {
+      "id": 8,
+      "type": "Note",
+      "pos": [
+        0,
+        250
+      ],
+      "size": [
+        420,
+        760
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "OmniSVG - text to SVG of semantic paths\n\nType what the SVG should show in the green box and run. OmniSVG writes the SVG directly (no image model, no tracing):\na few closed shapes with flat colours, easy to edit. Saved to output/svg/prompt_to_omnisvg_NNNNN_.svg; \"Shapes & file size\" shows\nthe shape count and file size, the preview shows the SVG drawn on white (needs cairosvg; without it the preview is a grey\nsquare and the SVG is fine).\n\nPrompts: short subjects work best: \"a red apple icon\", \"a cute cat sitting, flat illustration\", \"a shield emblem with a\nsword\". Words like icon, logo, symbol give simple results; scenes and characters give illustrations (try temperature 0.6,\ntop_p 0.9, top_k 60 for those). Chinese works too.\nWhen to use it vs the other SVG workflows: image-to-svg/prompt-to-svg draws a picture with an image model and traces it into\nlayers (more detail, many shapes); this one writes clean editable paths straight away (fewer, simpler shapes, can miss\ndetails). image-to-svg/omnisvg does the same from a picture.\n\nModels (nothing is downloaded while ComfyUI runs; get them once):\n  docker compose exec comfyui python /usr/local/bin/models.py download image-to-svg/prompt-to-omnisvg\n  OmniSVG1.1_4B (default): 7.7 GB download, about 10-14 GB of VRAM on an RTX 4090.\n  OmniSVG1.1_8B (optional): 17.2 GB download, about 18-22 GB of VRAM, richer drawings; add --with-optional to the command,\n  then set model = OmniSVG1.1_8B. Both are Apache-2.0 (OmniSVG). The tokenizer files (11 MB, Qwen2.5-VL, Apache-2.0) come\n  with the download. The GPU is freed after each run.\n\nSettings (yellow node): temperature (0.5 tidy, up to 0.7 varied), max_tokens (longest SVG; the model stops by itself),\ncandidates (SVGs sampled per run; the first usable one is kept), seed (another seed = another drawing)."
+      ],
+      "title": "READ ME"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "STRING"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "SVG"
+    ],
+    [
+      4,
+      2,
+      0,
+      5,
+      0,
+      "STRING"
+    ],
+    [
+      5,
+      5,
+      0,
+      6,
+      0,
+      "STRING"
+    ],
+    [
+      6,
+      2,
+      1,
+      7,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.75,
+      "offset": [
+        40,
+        60
+      ]
+    }
+  },
+  "version": 0.4
+}

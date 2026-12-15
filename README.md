@@ -50,11 +50,53 @@ Every pixel-art workflow ends with a **Pixel Art Check** that reports whether th
 | [`image-to-svg/layered-svg`](workflows/image-to-svg/layered-svg.json) | Traces an image into an SVG with editable layers (flat colours, shadows, highlights, ink). |
 | [`image-to-svg/layered-svg-ai`](workflows/image-to-svg/layered-svg-ai.json) | Redraws the image as flat art first, then makes the layered SVG. |
 | [`image-to-svg/prompt-to-svg`](workflows/image-to-svg/prompt-to-svg.json) | Makes a layered SVG (logo, icon, sticker, game item) from a prompt. |
+| [`image-to-svg/omnisvg`](workflows/image-to-svg/omnisvg.json) | Redraws an image as an SVG of clean, editable semantic paths with OmniSVG 1.1 (optional BiRefNet cut-out first). |
+| [`image-to-svg/prompt-to-omnisvg`](workflows/image-to-svg/prompt-to-omnisvg.json) | Writes an SVG of semantic paths straight from a text prompt with OmniSVG 1.1 (no image model). |
+| [`image/remove-background`](workflows/image/remove-background.json) | Cuts the background out with BiRefNet and saves a transparent PNG and a lossless WebP, with edge defringe (no halo on boards or game scenes). |
 | [`image-to-video/wan22-remix`](workflows/image-to-video/wan22-remix.json) | Turns an image into a short video. |
 | [`video-to-video/wan22-svi-extend`](workflows/video-to-video/wan22-svi-extend.json) | Makes a video longer, segment by segment, from prompts. |
 | [`pose/extract-pose`](workflows/pose/extract-pose.json) | Finds the pose skeletons in a picture or clip. |
 
 Most workflows need an NVIDIA GPU with 24 GB of memory (for example an RTX 4090).
+
+### OmniSVG and the alpha cut-out
+
+Three workflows use models that a node loads from a folder, not from one file. Their weights are listed in the workflow
+(`properties.models`, a Hugging Face repo pinned to one commit and the exact files) and fetched by `docker/models.py`. The
+nodes (`custom_nodes/comfyui_workflows_utils/omnisvg.py`, `matte.py`) read them from `models/` only and never download
+while ComfyUI runs; a missing file gives an error with the command to run.
+
+| Model | Download | VRAM (RTX 4090, estimate) | Licence | Used by |
+|---|---|---|---|---|
+| OmniSVG1.1_4B (default) | 7.7 GB | about 10-14 GB | Apache-2.0 (OmniSVG; fine-tuned from Qwen2.5-VL-3B, see below) | `omnisvg`, `prompt-to-omnisvg` |
+| OmniSVG1.1_8B (optional) | 17.2 GB | about 18-22 GB | Apache-2.0 (OmniSVG; fine-tuned from Qwen2.5-VL-7B, Apache-2.0) | the same, `model = OmniSVG1.1_8B` |
+| Qwen2.5-VL tokenizer files | 11 MB | none | Apache-2.0 (from the 7B repo; identical in the 3B repo) | `omnisvg`, `prompt-to-omnisvg` |
+| BiRefNet-general (default) | 0.44 GB | about 3 GB | MIT (ZhengPeng7/BiRefNet) | `remove-background`, `omnisvg` |
+| BiRefNet_HR (optional) | 0.44 GB | about 8 GB | MIT (ZhengPeng7/BiRefNet_HR) | `remove-background`, `model = BiRefNet_HR` |
+
+The OmniSVG authors publish the 4B weights as Apache-2.0, but they come from Qwen2.5-VL-3B, which Qwen publishes under the
+Qwen Research Licence (non-commercial). Check that before shipping SVGs made with the 4B model in a commercial product; the 8B
+model comes from the Apache-2.0 7B. OmniSVG needs the OmniSVG token layout and so ships its own decoder here instead of the
+reference DeepSVG code; `cairosvg` (LGPL-3.0, installed separately, needs `libcairo2`) only draws the preview.
+
+```bash
+# download (optional models only with --with-optional); nothing is fetched by a running ComfyUI
+docker compose exec comfyui python /usr/local/bin/models.py download image-to-svg/omnisvg
+docker compose exec comfyui python /usr/local/bin/models.py download --with-optional image-to-svg/prompt-to-omnisvg
+docker compose exec comfyui python /usr/local/bin/models.py list image-to-svg/omnisvg image/remove-background   # offline
+
+# run (with the comfyui skill: tools/comfy.py)
+python comfy.py run image-to-svg/prompt-to-omnisvg --set "Prompt (describe the SVG).value=a red apple icon"
+python comfy.py run image-to-svg/omnisvg --input "Input image=logo.png" --set "OmniSVG Image to SVG.temperature=0.4"
+python comfy.py run image-to-svg/omnisvg --input "Input image=art.png" --set "OmniSVG Image to SVG.model=OmniSVG1.1_8B"
+python comfy.py run image/remove-background --input "Input image=concept.png" --set "Remove background (BiRefNet MIT).alpha_cutoff=0.5"
+```
+
+When to pick which SVG workflow: `omnisvg` and `prompt-to-omnisvg` write a few clean closed shapes with flat colours (icons,
+logos, mascots; they invent shapes and can miss small details); `layered-svg` traces a detailed picture into layers faithfully;
+`vtracer-svg` traces every colour patch. `remove-background` keeps a real alpha channel: `MASK` out is the subject (1 = kept),
+`defringe` replaces the colour of edge pixels with the nearest solid colour of the subject (no white or dark halo on another
+background), and `alpha_cutoff` above 0 makes the edge hard.
 
 ## Quick start
 

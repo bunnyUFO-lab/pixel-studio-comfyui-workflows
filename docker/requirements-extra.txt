@@ -2,3 +2,17 @@
 # because their real dependencies (opencv, numpy, torch, Pillow, kornia) are already in the image.
 # PixelOE (Apache-2.0): contrast-aware pixelization used by the Pixelize node (method = pixeloe).
 pixeloe==1.0.0
+
+# BiRefNet (MIT) for the BiRefNetMatte node: its model code imports timm (Apache-2.0). einops and kornia come with ComfyUI.
+timm==1.0.22
+
+# OmniSVG preview picture (SVGs are drawn with cairosvg; without it the node still returns the SVG and a grey preview).
+# CairoSVG is LGPL-3.0, used as a separate library and not shipped here; it needs libcairo2 (installed in the Dockerfile).
+# Listed with its dependencies because of --no-deps (pillow and cffi are already in the image).
+cairosvg==2.7.1
+cairocffi==1.7.1
+cssselect2==0.7.0
+tinycss2==1.3.0
+webencodings==0.5.1
+defusedxml==0.7.1
+cffi>=1.1
