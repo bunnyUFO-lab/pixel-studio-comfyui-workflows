@@ -472,15 +472,21 @@ for size in ("4B", "8B"):
     check(codec.decode([cmd(omnisvg.CMD_MOVE), xy(0, 0)]) is None, f"{size}: a truncated command is dropped, not guessed")
     check(codec.decode([cmd(omnisvg.CMD_LINE), xy(5, 5), cmd(omnisvg.CMD_LINE), xy(9, 9), red]) is None, f"{size}: lines with no Move before them draw nothing")
     check(codec.decode([codec.coord_token_start + 40001]) is None, f"{size}: coordinate tokens past the 200 x 200 grid are padding")
-    # Stray command right before a colour token must not swallow the colour token as a coordinate (e.g. L 40004 40004)
-    stray = codec.decode([
-        cmd(omnisvg.CMD_MOVE), xy(0, 0), xy(10, 10),
-        cmd(omnisvg.CMD_LINE), xy(80, 10),
-        cmd(omnisvg.CMD_LINE), xy(80, 80),
-        cmd(omnisvg.CMD_LINE), red,
-    ])
-    check(stray is not None and 'fill="#ff0000"' in stray["svg"] and "4000" not in stray["svg"],
-          f"{size}: stray command before a colour token is skipped without eating the colour token as coordinates")
+    # Stray or truncated command before a colour token must not swallow or drop the colour token
+    for label, tail in (
+        ("CMD_LINE", [cmd(omnisvg.CMD_LINE), red]),
+        ("CMD_MOVE", [cmd(omnisvg.CMD_MOVE), red]),
+        ("CMD_CURVE", [cmd(omnisvg.CMD_CURVE), xy(50, 50), red]),
+        ("CMD_ARC", [cmd(omnisvg.CMD_ARC), xy(10, 10), xy(80, 10), arc_param(0), arc_param(1), xy(90, 90), red]),
+    ):
+        stray = codec.decode([
+            cmd(omnisvg.CMD_MOVE), xy(0, 0), xy(10, 10),
+            cmd(omnisvg.CMD_LINE), xy(80, 10),
+            cmd(omnisvg.CMD_LINE), xy(80, 80),
+            *tail,
+        ])
+        check(stray is not None and 'fill="#ff0000"' in stray["svg"] and "4000" not in stray["svg"] and " A " not in stray["svg"],
+              f"{size}: malformed {label} before a colour token is skipped and preserves the colour")
     if size == "8B":
         svg8 = svg
     else:
@@ -547,6 +553,11 @@ already_t5 = omnisvg.convert_state_dict_keys(
 )
 check(already_t5 == {"model.language_model.layers.0.w": 1, "model.visual.patch_embed.proj.weight": 2, "lm_head.weight": 3},
       "state dict keys: already-migrated transformers 5.x keys are not double-prefixed")
+check(set(omnisvg.filter_model_inputs({"input_ids": 1, "attention_mask": 2, "mm_token_type_ids": 3})) == {"input_ids", "attention_mask"},
+      "filter_model_inputs: drops mm_token_type_ids for text-only prompts")
+check(set(omnisvg.filter_model_inputs({"input_ids": 1, "attention_mask": 2, "pixel_values": 3, "image_grid_thw": 4, "mm_token_type_ids": 5}))
+      == {"input_ids", "attention_mask", "pixel_values", "image_grid_thw", "mm_token_type_ids"},
+      "filter_model_inputs: keeps mm_token_type_ids for multimodal image prompts (3D M-RoPE)")
 preview = omnisvg.render_preview(GOOD)
 check(preview is None or (preview.shape == (1, 512, 512, 3) and preview.dtype == np.float32), "render_preview: a picture with cairosvg, None (no crash) without it")
 check(omnisvg.placeholder_preview().shape == (1, 512, 512, 3), "the placeholder preview is a 512 x 512 RGB image")

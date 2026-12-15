@@ -168,41 +168,33 @@ class OmniSVGCodec:
 
         def is_arc_param(pt):
             v = pt[0] + self.pixel_offset
-            return 0 <= v < ARC_PARAM_RANGE
+            return pt[0] == pt[1] and 0 <= v < ARC_PARAM_RANGE
 
         i = 0
         while i < n:
             head = px[i][0]
             row = np.zeros(14)
             if head == CMD_MOVE:
-                if i + 2 >= n:
-                    break
-                if not (is_coord(px[i + 1]) and is_coord(px[i + 2])):
+                if i + 2 >= n or not (is_coord(px[i + 1]) and is_coord(px[i + 2])):
                     i += 1
                     continue
                 row[0], row[12:14] = 0, px[i + 2]
                 i += 3
             elif head == CMD_LINE:
-                if i + 1 >= n:
-                    break
-                if not is_coord(px[i + 1]):
+                if i + 1 >= n or not is_coord(px[i + 1]):
                     i += 1
                     continue
                 row[0], row[12:14] = 1, px[i + 1]
                 i += 2
             elif head == CMD_CURVE:
-                if i + 3 >= n:
-                    break
-                if not (is_coord(px[i + 1]) and is_coord(px[i + 2]) and is_coord(px[i + 3])):
+                if i + 3 >= n or not (is_coord(px[i + 1]) and is_coord(px[i + 2]) and is_coord(px[i + 3])):
                     i += 1
                     continue
                 row[0], row[8:10], row[10:12], row[12:14] = 2, px[i + 1], px[i + 2], px[i + 3]
                 i += 4
             elif head == CMD_ARC:
-                if i + 5 >= n:
-                    break
-                if not (is_coord(px[i + 1]) and is_arc_param(px[i + 2]) and is_arc_param(px[i + 3])
-                        and is_arc_param(px[i + 4]) and is_coord(px[i + 5])):
+                if (i + 5 >= n or not (is_coord(px[i + 1]) and is_arc_param(px[i + 2]) and is_arc_param(px[i + 3])
+                                       and is_arc_param(px[i + 4]) and is_coord(px[i + 5]))):
                     i += 1
                     continue
                 row[0], row[1:3] = 3, px[i + 1]
@@ -212,9 +204,7 @@ class OmniSVGCodec:
                 row[12:14] = px[i + 5]
                 i += 6
             elif head == CMD_CLOSE:
-                if i + 1 >= n:
-                    break
-                if not is_coord(px[i + 1]):
+                if i + 1 >= n or not is_coord(px[i + 1]):
                     i += 1
                     continue
                 row[0], row[12:14] = 6, px[i + 1]
@@ -465,6 +455,15 @@ def _load_model(weights, device, dtype):
     return model.eval()
 
 
+def filter_model_inputs(inputs):
+    """Keep the processor tensors Qwen2.5-VL generate() needs. transformers 5.x emits mm_token_type_ids on text-only
+    prompts too (unneeded and ~45% slower), while image prompts need it for 3D M-RoPE when image_grid_thw is present."""
+    keys = ["input_ids", "attention_mask", "pixel_values", "image_grid_thw"]
+    if "image_grid_thw" in inputs:
+        keys.append("mm_token_type_ids")
+    return {k: inputs[k] for k in keys if k in inputs}
+
+
 def generate(kind, model_name, prompt=None, image=None, **settings):
     """Run OmniSVG once. kind "text" needs `prompt`, kind "image" needs `image` (float RGB(A) array, height x width x 3|4).
     Returns (svg text, candidates tried). Raises MissingModelError when files are missing, OmniSVGError when no candidate
@@ -501,11 +500,8 @@ def generate(kind, model_name, prompt=None, image=None, **settings):
         images = [m["image"] for m in user if m["type"] == "image"]
         inputs = processor(text=[text], images=images or None, padding=True, return_tensors="pt")
         model = _load_model(weights, device, dtype)
-        # Keep only the inputs OmniSVG's reference inference passes; transformers 5.x's AutoProcessor also emits
-        # mm_token_type_ids, which is unnecessary here and slows Qwen2.5-VL autoregressive decoding by ~45%.
-        model_input_keys = ("input_ids", "attention_mask", "pixel_values", "image_grid_thw")
-        inputs = {k: (inputs[k].to(device, dtype=dtype) if k == "pixel_values" else inputs[k].to(device))
-                  for k in model_input_keys if k in inputs}
+        inputs = {k: (v.to(device, dtype=dtype) if k == "pixel_values" else v.to(device))
+                  for k, v in filter_model_inputs(inputs).items()}
 
         class Interrupted(StoppingCriteria):
             def __call__(self, input_ids, scores, **kwargs):
