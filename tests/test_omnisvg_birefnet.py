@@ -472,6 +472,15 @@ for size in ("4B", "8B"):
     check(codec.decode([cmd(omnisvg.CMD_MOVE), xy(0, 0)]) is None, f"{size}: a truncated command is dropped, not guessed")
     check(codec.decode([cmd(omnisvg.CMD_LINE), xy(5, 5), cmd(omnisvg.CMD_LINE), xy(9, 9), red]) is None, f"{size}: lines with no Move before them draw nothing")
     check(codec.decode([codec.coord_token_start + 40001]) is None, f"{size}: coordinate tokens past the 200 x 200 grid are padding")
+    # Stray command right before a colour token must not swallow the colour token as a coordinate (e.g. L 40004 40004)
+    stray = codec.decode([
+        cmd(omnisvg.CMD_MOVE), xy(0, 0), xy(10, 10),
+        cmd(omnisvg.CMD_LINE), xy(80, 10),
+        cmd(omnisvg.CMD_LINE), xy(80, 80),
+        cmd(omnisvg.CMD_LINE), red,
+    ])
+    check(stray is not None and 'fill="#ff0000"' in stray["svg"] and "4000" not in stray["svg"],
+          f"{size}: stray command before a colour token is skipped without eating the colour token as coordinates")
     if size == "8B":
         svg8 = svg
     else:
@@ -515,6 +524,29 @@ new_style = {"^visual": "model.visual", r"^model(?!\.(language_model|visual))": 
 keys = omnisvg.convert_state_dict_keys({"transformer.model.layers.0.w": 1, "transformer.visual.blocks.0.x": 2, "transformer.lm_head.weight": 3}, new_style)
 check(keys == {"model.language_model.layers.0.w": 1, "model.visual.blocks.0.x": 2, "lm_head.weight": 3}, "state dict keys: wrapper prefix dropped, transformers' own renames applied")
 check(omnisvg.convert_state_dict_keys({"transformer.model.layers.0.w": 1}) == {"model.layers.0.w": 1}, "state dict keys: only the wrapper prefix dropped for older transformers")
+t5_expected = ["model.visual.patch_embed.proj.weight", "model.language_model.layers.0.w", "lm_head.weight"]
+t5_keys = omnisvg.convert_state_dict_keys(
+    {"transformer.model.layers.0.w": 1, "transformer.visual.patch_embed.proj.weight": 2, "transformer.lm_head.weight": 3},
+    None,
+    expected_keys=t5_expected,
+)
+check(t5_keys == {"model.language_model.layers.0.w": 1, "model.visual.patch_embed.proj.weight": 2, "lm_head.weight": 3},
+      "state dict keys: transformers 5.x layout inferred from expected_keys when _checkpoint_conversion_mapping is absent")
+t451_expected = ["visual.patch_embed.proj.weight", "model.layers.0.w", "lm_head.weight"]
+t451_keys = omnisvg.convert_state_dict_keys(
+    {"transformer.model.layers.0.w": 1, "transformer.visual.patch_embed.proj.weight": 2, "transformer.lm_head.weight": 3},
+    None,
+    expected_keys=t451_expected,
+)
+check(t451_keys == {"model.layers.0.w": 1, "visual.patch_embed.proj.weight": 2, "lm_head.weight": 3},
+      "state dict keys: transformers 4.51 layout kept unchanged when expected_keys has visual.* / model.*")
+already_t5 = omnisvg.convert_state_dict_keys(
+    {"model.language_model.layers.0.w": 1, "model.visual.patch_embed.proj.weight": 2, "lm_head.weight": 3},
+    None,
+    expected_keys=t5_expected,
+)
+check(already_t5 == {"model.language_model.layers.0.w": 1, "model.visual.patch_embed.proj.weight": 2, "lm_head.weight": 3},
+      "state dict keys: already-migrated transformers 5.x keys are not double-prefixed")
 preview = omnisvg.render_preview(GOOD)
 check(preview is None or (preview.shape == (1, 512, 512, 3) and preview.dtype == np.float32), "render_preview: a picture with cairosvg, None (no crash) without it")
 check(omnisvg.placeholder_preview().shape == (1, 512, 512, 3), "the placeholder preview is a 512 x 512 RGB image")

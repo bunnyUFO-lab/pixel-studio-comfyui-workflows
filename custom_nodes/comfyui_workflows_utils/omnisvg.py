@@ -163,6 +163,13 @@ class OmniSVGCodec:
         px = pairs - self.pixel_offset
         n = len(px)
         paths, colors, rows = [], [], []
+        def is_coord(pt):
+            return 0 <= pt[0] < BBOX and 0 <= pt[1] < BBOX
+
+        def is_arc_param(pt):
+            v = pt[0] + self.pixel_offset
+            return 0 <= v < ARC_PARAM_RANGE
+
         i = 0
         while i < n:
             head = px[i][0]
@@ -170,21 +177,34 @@ class OmniSVGCodec:
             if head == CMD_MOVE:
                 if i + 2 >= n:
                     break
+                if not (is_coord(px[i + 1]) and is_coord(px[i + 2])):
+                    i += 1
+                    continue
                 row[0], row[12:14] = 0, px[i + 2]
                 i += 3
             elif head == CMD_LINE:
                 if i + 1 >= n:
                     break
+                if not is_coord(px[i + 1]):
+                    i += 1
+                    continue
                 row[0], row[12:14] = 1, px[i + 1]
                 i += 2
             elif head == CMD_CURVE:
                 if i + 3 >= n:
                     break
+                if not (is_coord(px[i + 1]) and is_coord(px[i + 2]) and is_coord(px[i + 3])):
+                    i += 1
+                    continue
                 row[0], row[8:10], row[10:12], row[12:14] = 2, px[i + 1], px[i + 2], px[i + 3]
                 i += 4
             elif head == CMD_ARC:
                 if i + 5 >= n:
                     break
+                if not (is_coord(px[i + 1]) and is_arc_param(px[i + 2]) and is_arc_param(px[i + 3])
+                        and is_arc_param(px[i + 4]) and is_coord(px[i + 5])):
+                    i += 1
+                    continue
                 row[0], row[1:3] = 3, px[i + 1]
                 row[3] = px[i + 2][0] + self.pixel_offset       # x-axis rotation, then the two flags: stored as plain values
                 row[4] = px[i + 3][0] + self.pixel_offset
@@ -194,6 +214,9 @@ class OmniSVGCodec:
             elif head == CMD_CLOSE:
                 if i + 1 >= n:
                     break
+                if not is_coord(px[i + 1]):
+                    i += 1
+                    continue
                 row[0], row[12:14] = 6, px[i + 1]
                 i += 2
             elif head >= self.color_threshold:
@@ -370,14 +393,28 @@ def placeholder_preview(size=512):
 
 
 # ----------------------------------------------------------------------------- weights
-def convert_state_dict_keys(state, conversion_mapping=None):
+# transformers 4.52+ renamed Qwen2.5-VL submodules (visual.* -> model.visual.*, model.* -> model.language_model.*).
+# transformers 4.52-4.x exposed this as model._checkpoint_conversion_mapping; transformers 5.x dropped that attribute,
+# so we fall back to this rename table whenever expected_keys uses the model.visual / model.language_model layout.
+QWEN25_VL_KEY_MAP = {
+    r"^visual\.": "model.visual.",
+    r"^model\.(?!language_model\.|visual\.)": "model.language_model.",
+}
+
+
+def convert_state_dict_keys(state, conversion_mapping=None, expected_keys=None):
     """Keys of the released checkpoint (saved from a wrapper whose model sits under "transformer.") -> the keys of the
-    installed transformers' Qwen2_5_VLForConditionalGeneration. Newer transformers rename the sub-modules and publish the
-    renames as `_checkpoint_conversion_mapping` ({regex: replacement}); from_pretrained applies them, so do we."""
+    installed transformers' Qwen2_5_VLForConditionalGeneration. Newer transformers rename the sub-modules (via
+    `_checkpoint_conversion_mapping` on 4.52-4.x, or inferred from `expected_keys` on 5.x)."""
+    mapping = conversion_mapping
+    if not mapping and expected_keys:
+        exp = set(expected_keys)
+        if any(k.startswith("model.visual.") for k in exp) and any(k.startswith("model.language_model.") for k in exp):
+            mapping = QWEN25_VL_KEY_MAP
     out = {}
     for key, value in state.items():
         k = key[len("transformer."):] if key.startswith("transformer.") else key
-        for pattern, repl in (conversion_mapping or {}).items():
+        for pattern, repl in (mapping or {}).items():
             new = re.sub(pattern, repl, k)
             if new != k:
                 k = new
@@ -411,7 +448,11 @@ def _load_model(weights, device, dtype):
         state = torch.load(str(weights / "pytorch_model.bin"), map_location="cpu", weights_only=True, mmap=True)
     except Exception:                           # noqa: BLE001 - an old-format file cannot be memory-mapped
         state = torch.load(str(weights / "pytorch_model.bin"), map_location="cpu", weights_only=True)
-    state = convert_state_dict_keys(state, getattr(model, "_checkpoint_conversion_mapping", None))
+    state = convert_state_dict_keys(
+        state,
+        getattr(model, "_checkpoint_conversion_mapping", None),
+        expected_keys=model.state_dict().keys(),
+    )
     result = model.load_state_dict(state, strict=False)
     del state
     missing = [k for k in result.missing_keys if not (k == "lm_head.weight" and getattr(config, "tie_word_embeddings", False))]
@@ -460,7 +501,11 @@ def generate(kind, model_name, prompt=None, image=None, **settings):
         images = [m["image"] for m in user if m["type"] == "image"]
         inputs = processor(text=[text], images=images or None, padding=True, return_tensors="pt")
         model = _load_model(weights, device, dtype)
-        inputs = {k: (v.to(device, dtype=dtype) if k == "pixel_values" else v.to(device)) for k, v in inputs.items()}
+        # Keep only the inputs OmniSVG's reference inference passes; transformers 5.x's AutoProcessor also emits
+        # mm_token_type_ids, which is unnecessary here and slows Qwen2.5-VL autoregressive decoding by ~45%.
+        model_input_keys = ("input_ids", "attention_mask", "pixel_values", "image_grid_thw")
+        inputs = {k: (inputs[k].to(device, dtype=dtype) if k == "pixel_values" else inputs[k].to(device))
+                  for k in model_input_keys if k in inputs}
 
         class Interrupted(StoppingCriteria):
             def __call__(self, input_ids, scores, **kwargs):
