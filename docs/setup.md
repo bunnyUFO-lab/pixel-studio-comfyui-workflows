@@ -123,7 +123,7 @@ pixel-studio-comfy token rotate              # new token, gateway restarted
 
 With the gateway on, only `PORT` is published (by the gateway, not ComfyUI), a missing or wrong token gets **401**, and with
 a valid token only the paths Pixel Studio uses pass (`/prompt`, `/history`, `/view`, `/upload/image`, `/object_info`, `/ws`,
-`/queue`, `/interrupt`, `/system_stats`, `/pixelstudio/*`, each also under `/api`); everything else, including the ComfyUI
+`/queue`, `/interrupt`, `/system_stats`, `/spritestudio/*`, each also under `/api`); everything else, including the ComfyUI
 page, `/manager` and `/userdata`, is **404**. In Pixel Studio add the source with the header, which `setup --gateway` prints:
 
 ```json

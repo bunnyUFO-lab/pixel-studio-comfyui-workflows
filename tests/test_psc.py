@@ -281,7 +281,7 @@ check("!reset" in override and ":latest" not in override and "caddy:2." in overr
 
 # The allow list is the security contract of the gateway: exactly these paths, each also under /api.
 ALLOWED = ["/prompt", "/history", "/history/*", "/view", "/upload/image", "/object_info", "/object_info/*", "/ws", "/queue",
-           "/interrupt", "/system_stats", "/pixelstudio/*"]
+           "/interrupt", "/system_stats", "/spritestudio/*"]
 allowed_lines = [ln.split() for ln in caddyfile.splitlines() if ln.strip().startswith("@allowed")]
 listed = allowed_lines[0][2:] if len(allowed_lines) == 1 and allowed_lines[0][:2] == ["@allowed", "path"] else None
 check(listed is not None and sorted(listed) == sorted(ALLOWED + ["/api" + p for p in ALLOWED]), "Caddyfile: @allowed is exactly the 12 paths and their /api twins")

@@ -108,7 +108,7 @@ docker compose up -d        # builds the image and downloads the models on the f
 ```
 
 Then open <http://localhost:8188>; the workflows are in the sidebar under **Workflows**. See
-[docs/setup.md](docs/setup.md) for the full setup, a [cloud GPU option](cloud/README.md) and the optional
+[docs/setup.md](docs/setup.md) for the full setup, a [cloud GPU option](cloud/README.md), [ComfyUI on Google Colab](cloud/colab/README.md) and the optional
 [style trainer](trainer/README.md).
 
 ## License
