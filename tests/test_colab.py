@@ -71,15 +71,37 @@ check(tunnel.find_cloudflared_url("2026-12-19T10:00:00Z INF |  https://quiet-riv
       == "https://quiet-river-sun.trycloudflare.com", "cloudflared: the quick tunnel address is found")
 check(tunnel.find_cloudflared_url("INF Requesting new quick Tunnel on trycloudflare.com...") is None
       and tunnel.find_cloudflared_url("ERR https://api.trycloudflare.com/tunnel 500") is None, "cloudflared: other lines give nothing")
-check(tunnel.find_ngrok_url('{"lvl":"info","msg":"started tunnel","url":"https://ab12.ngrok-free.app"}') == "https://ab12.ngrok-free.app"
-      and tunnel.find_ngrok_url('{"url":"tcp://x"}') is None and tunnel.find_ngrok_url("not json") is None, "ngrok: the https address from its JSON log")
-check(tunnel.tunnel_command("cloudflared", 8189, "/b/cf") == ["/b/cf", "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8189"],
+check(tunnel.tunnel_command(8189, "/b/cf") == ["/b/cf", "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8189"],
       "cloudflared points at the gateway on 127.0.0.1")
-try:
-    tunnel.open_tunnel("ngrok", 8189, env={})
-    check(False, "ngrok without NGROK_AUTHTOKEN is refused before anything is downloaded")
-except RuntimeError:
-    check(True, "ngrok without NGROK_AUTHTOKEN is refused before anything is downloaded")
+check(tunnel.KINDS == ("cloudflared",) and not hasattr(tunnel, "NGROK_URL"), "only the pinned, verified cloudflared tunnel is offered")
+check(re.fullmatch(r"[0-9a-f]{64}", tunnel.CLOUDFLARED_SHA256) and f"/download/{tunnel.CLOUDFLARED_VERSION}/" in tunnel.CLOUDFLARED_URL
+      and "latest" not in tunnel.CLOUDFLARED_URL, f"cloudflared is pinned to {tunnel.CLOUDFLARED_VERSION} with a SHA-256")
+check(tunnel.source({}) == (tunnel.CLOUDFLARED_URL, tunnel.CLOUDFLARED_SHA256), "no override: the pinned release")
+for env, what in (({"PSC_CLOUDFLARED_URL": "https://example.org/cf"}, "an override URL without its hash"),
+                  ({"PSC_CLOUDFLARED_URL": "http://example.org/cf", "PSC_CLOUDFLARED_SHA256": "a" * 64}, "an http override")):
+    try:
+        tunnel.source(env)
+        check(False, f"{what} is refused")
+    except tunnel.VerifyError:
+        check(True, f"{what} is refused")
+check(tunnel.source({"PSC_CLOUDFLARED_URL": "https://example.org/cf", "PSC_CLOUDFLARED_SHA256": "B" * 64}) == ("https://example.org/cf", "b" * 64),
+      "an override comes with its own hash")
+import hashlib  # noqa: E402
+import pathlib  # noqa: E402
+import stat as _stat  # noqa: E402
+import tempfile  # noqa: E402
+with tempfile.TemporaryDirectory() as d:
+    target = pathlib.Path(d) / "cloudflared"
+    good = b"pretend binary"
+    try:
+        tunnel.install(target, lambda p: p.write_bytes(b"tampered"), hashlib.sha256(good).hexdigest())
+        check(False, "a download with the wrong SHA-256 is refused")
+    except tunnel.VerifyError:
+        check(not target.exists() and not target.with_name("cloudflared.part").exists(),
+              "a download with the wrong SHA-256 is refused and deleted, never made executable")
+    tunnel.install(target, lambda p: p.write_bytes(good), hashlib.sha256(good).hexdigest())
+    check(target.read_bytes() == good and (os.name == "nt" or target.stat().st_mode & _stat.S_IXUSR),
+          "a download with the right SHA-256 is installed and made executable")
 
 # ----------------------------------------------------------------------------- the gateway
 try:
@@ -90,12 +112,15 @@ except ImportError:
     print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")
     sys.exit(0 if all(RESULTS) else 1)
 
+import multidict  # noqa: E402
+import yarl  # noqa: E402
+
 import gateway  # noqa: E402
 import run as colab_run  # noqa: E402
 
 TOKEN = "T0k-" + "x" * 40
 BIG = os.urandom(12 * 1024 * 1024)
-SEEN = []
+SEEN, HEADERS = [], []
 
 
 def fake_comfy():
@@ -103,7 +128,14 @@ def fake_comfy():
 
     async def any_route(request):
         body = await request.read()
-        SEEN.append((request.method, request.path_qs, request.headers.get("Authorization"), len(body)))
+        SEEN.append((request.method, request.raw_path, request.headers.get("Authorization"), len(body)))
+        HEADERS.append(request.headers.copy())
+        if request.path == "/history/drop":                # promises 1 MB, sends a little, then hangs up
+            resp = web.StreamResponse(headers={"Content-Length": str(1 << 20)})
+            await resp.prepare(request)
+            await resp.write(b"x" * 1000)
+            request.transport.close()
+            return resp
         if request.path == "/view":
             return web.Response(body=BIG, content_type="image/png")
         return web.json_response({"path": request.path_qs, "method": request.method, "got": len(body)})
@@ -150,19 +182,35 @@ async def main():
         check(await status("GET", "/manager/queue", {"Authorization": "Bearer nope"}) == 401, "no token on a blocked path: 401 first, not 404")
         check(len(SEEN) == n0, "  none of them reached ComfyUI")
         for path in ("/", "/manager/queue/start", "/api/manager/x", "/settings", "/internal/logs", "/extensions",
-                     "/upload/mask", "/history/../settings", "/api/userdata/../x", "/spritestudio/"):
+                     "/upload/mask", "/spritestudio/", "/userdata", "/api/userdata?dir=workflows",
+                     "/api/userdata/workflows%2Fx.json", "/userdata/comfy.settings.json"):
             check(await status("GET", path, auth) == 404, f"token, but {path} is not one Sprite Studio uses: 404")
-        check(await status("POST", "/api/userdata/workflows%2Fx.json", auth, b"{}") == 404, "userdata is read only: a POST is 404")
-        check(await status("DELETE", "/userdata/workflows%2Fx.json", auth) == 404, "  and so is a DELETE")
+        for raw in ("/history/%2e%2e/settings", "/history/%252e%252e/settings", "/history/%25252e%25252e/x",
+                    "/view%5c..%5cx", "/history/a%2f%2fb", "/history/a%00b", "/history/a%0d%0aX-Evil:1", "/object_info/.",
+                    "/spritestudio/%2e%2e/%2e%2e/manager"):
+            async with s.get(yarl.URL(base + raw, encoded=True), headers=auth) as r:
+                await r.read()
+            check(r.status in (400, 404), f"a traversal or control character in any decoding is refused: {raw} ({r.status})")
+        check(not gateway.allowed("GET", "/history/x", "/history/%252e%252e") and gateway.allowed("GET", "/history/x", "/history/x"),
+              "allowed(): the raw path is checked too, every round of decoding")
         check(len(SEEN) == n0, "  none of the refused requests reached ComfyUI")
         for method, path in (("GET", "/system_stats"), ("GET", "/api/system_stats"), ("POST", "/prompt"), ("GET", "/history/abc"),
                              ("GET", "/object_info"), ("GET", "/object_info/KSampler"), ("GET", "/queue"), ("POST", "/interrupt"),
                              ("POST", "/free"), ("GET", "/models"), ("GET", "/models/diffusion_models"), ("GET", "/api/models/loras"),
                              ("POST", "/spritestudio/forget"), ("GET", "/spritestudio/loaded_models"),
-                             ("GET", "/api/userdata?dir=workflows&recurse=true"), ("GET", "/api/userdata/workflows%2Fpixel-art%2Fx.json")):
+                             ("GET", "/view?filename=a%20b.png&subfolder=&type=output")):
             check(await status(method, path, auth, b"{}" if method == "POST" else None) == 200, f"{method} {path}: passed to ComfyUI")
         check(all(a is None for _, _, a, _ in SEEN), "the Authorization header never reaches ComfyUI")
-        check(any(p == "/api/userdata/workflows%2Fpixel-art%2Fx.json" for _, p, _, _ in SEEN), "the path is passed on as it was encoded")
+        check(any(p == "/view?filename=a%20b.png&subfolder=&type=output" for _, p, _, _ in SEEN),
+              "the path and query are passed on as they were encoded")
+        async with s.get(base + "/system_stats", headers={**auth, "Connection": "keep-alive, X-Secret-Hop", "X-Secret-Hop": "1"}) as r:
+            await r.read()
+        hdrs = HEADERS[-1]
+        check("X-Secret-Hop" not in hdrs and "Authorization" not in hdrs, "a header named in Connection is not passed on")
+        async with s.get(base + "/system_stats", headers=multidict.CIMultiDict([("Authorization", f"Bearer {TOKEN}"),
+                                                                                ("X-Many", "a"), ("X-Many", "b")])) as r:
+            await r.read()
+        check(HEADERS[-1].getall("X-Many", []) == ["a", "b"], "repeated headers are all passed on")
 
         async with s.post(base + "/upload/image", headers=auth, data=BIG) as r:
             got = await r.json()
@@ -185,8 +233,23 @@ async def main():
         check('"client": "abc"' in first and echo == "echo:hi" and back == b"\x03\x02\x01",
               "the WebSocket carries text and binary both ways, query string included")
 
+        async with s.get(base + "/history/drop", headers=auth) as r:
+            try:
+                await r.read()
+                cut = False
+            except aiohttp.ClientPayloadError:
+                cut = True
+        check(r.status == 200 and cut, "ComfyUI dropping mid-answer: the client sees a cut answer, not a whole one")
+
+        await up.cleanup()                                 # ComfyUI goes away
+        check(await status("GET", "/system_stats", auth) == 502, "ComfyUI down: 502")
+        try:
+            async with s.ws_connect(base + "/ws?clientId=abc", headers=auth):
+                check(False, "ComfyUI down: the WebSocket gets a 502, not a 101 then a close")
+        except aiohttp.WSServerHandshakeError as e:
+            check(e.status == 502, f"ComfyUI down: the WebSocket gets a 502, not a 101 then a close ({e.status})")
+
     await gw.cleanup()
-    await up.cleanup()
 
     try:
         gateway.make_app("short")

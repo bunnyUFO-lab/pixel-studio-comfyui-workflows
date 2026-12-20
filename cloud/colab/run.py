@@ -1,6 +1,6 @@
 """Start ComfyUI, the token gateway and a tunnel on a Colab runtime, and print the line to paste into Pixel Studio.
 
-    PSC_COLAB_TOKEN=<token> python cloud/colab/run.py [--comfy /content/ComfyUI] [--tunnel cloudflared|ngrok]
+    PSC_COLAB_TOKEN=<token> python cloud/colab/run.py [--comfy /content/ComfyUI]
 
 ComfyUI listens on 127.0.0.1 only; the gateway (gateway.py) on 127.0.0.1 too, and the tunnel (tunnel.py) is the only
 way in. The connection line is
@@ -58,7 +58,7 @@ def box(line):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--comfy", default="/content/ComfyUI")
-    ap.add_argument("--tunnel", default="cloudflared", choices=tunnel.KINDS)
+    ap.add_argument("--tunnel", default="cloudflared", choices=tunnel.KINDS, help="cloudflared (the only one: it is pinned and verified)")
     ap.add_argument("--comfy-port", type=int, default=8188)
     ap.add_argument("--gateway-port", type=int, default=8189)
     ap.add_argument("--start-timeout", type=float, default=900, help="s to wait for ComfyUI to load its nodes")
@@ -69,7 +69,7 @@ def main(argv=None):
 
     comfy = Path(a.comfy)
     log_path = comfy.parent / "comfyui.log"
-    procs = []
+    procs, log = [], None
 
     def stop(*_):
         raise KeyboardInterrupt
@@ -90,7 +90,7 @@ def main(argv=None):
         if not wait_http(f"http://127.0.0.1:{a.gateway_port}/system_stats", 60, headers=auth, proc=procs[1]):
             sys.exit("run: the gateway did not start")
         print(f"run: opening a {a.tunnel} tunnel", flush=True)
-        tproc, url = tunnel.open_tunnel(a.tunnel, a.gateway_port, env=child_env)
+        tproc, url = tunnel.open_tunnel(a.gateway_port, env=child_env)
         procs.append(tproc)
         if not wait_http(f"{url}/system_stats", 90, headers=auth, proc=tproc):
             print("run: warning: the tunnel did not answer yet; it usually does within a minute", flush=True)
@@ -118,6 +118,8 @@ def main(argv=None):
                 p.wait(timeout=20)
             except subprocess.TimeoutExpired:
                 p.kill()
+        if log is not None:
+            log.close()
 
 
 if __name__ == "__main__":

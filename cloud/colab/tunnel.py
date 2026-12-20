@@ -1,28 +1,38 @@
-"""Open a public HTTPS tunnel to the gateway on a Colab runtime: a cloudflared quick tunnel (the default, no account)
-or ngrok (needs NGROK_AUTHTOKEN). Used by run.py; see README.md.
+"""Open a public HTTPS tunnel to the gateway on a Colab runtime: a cloudflared quick tunnel (no account). Used by run.py;
+see README.md.
 
-    open_tunnel("cloudflared", 8189) -> (process, "https://<name>.trycloudflare.com")
+    open_tunnel(8189) -> (process, "https://<name>.trycloudflare.com")
 
-The binaries are downloaded into BIN_DIR the first time. Their output is read on a background thread for as long as
-they run, so the pipe never fills up.
+cloudflared is downloaded into BIN_DIR the first time, at a pinned release, and its SHA-256 is checked against the value
+below before it is made executable; a mismatch deletes the file and stops. The pin comes from Cloudflare's published
+checksums for release CLOUDFLARED_VERSION (the SHA256 list in the release notes on
+https://github.com/cloudflare/cloudflared/releases, which matches the asset digest GitHub reports for it).
+
+PSC_CLOUDFLARED_URL may point at another build only together with PSC_CLOUDFLARED_SHA256, its expected SHA-256.
+
+cloudflared's output is read on a background thread for as long as it runs, so the pipe never fills up.
 """
-import json
+import hashlib
 import os
 import re
 import stat
 import subprocess
-import tarfile
 import threading
 import time
 import urllib.request
 from pathlib import Path
 
 BIN_DIR = Path(os.environ.get("PSC_COLAB_BIN", "/content/bin"))
-CLOUDFLARED_URL = os.environ.get("PSC_CLOUDFLARED_URL",
-                                 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64")
-NGROK_URL = os.environ.get("PSC_NGROK_URL", "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-amd64.tgz")
-KINDS = ("cloudflared", "ngrok")
+CLOUDFLARED_VERSION = "2026.12.2"
+CLOUDFLARED_URL = f"https://github.com/cloudflare/cloudflared/releases/download/{CLOUDFLARED_VERSION}/cloudflared-linux-amd64"
+CLOUDFLARED_SHA256 = "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2"
+KINDS = ("cloudflared",)
 QUICK_URL = re.compile(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com\b")
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class VerifyError(RuntimeError):
+    pass
 
 
 def find_cloudflared_url(line):
@@ -31,65 +41,73 @@ def find_cloudflared_url(line):
     return m.group(0) if m else None
 
 
-def find_ngrok_url(line):
-    """The public https address in one line of ngrok's JSON log (--log-format json), or None."""
-    try:
-        rec = json.loads(line)
-    except (TypeError, ValueError):
-        return None
-    url = rec.get("url") if isinstance(rec, dict) else None
-    return url if isinstance(url, str) and url.startswith("https://") else None
+def tunnel_command(port, binary):
+    return [str(binary), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{int(port)}"]
 
 
-def tunnel_command(kind, port, binary):
-    if kind == "cloudflared":
-        return [str(binary), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{int(port)}"]
-    if kind == "ngrok":
-        return [str(binary), "http", f"127.0.0.1:{int(port)}", "--log", "stdout", "--log-format", "json"]
-    raise ValueError(f"unknown tunnel {kind!r} (use {' or '.join(KINDS)})")
+def source(env=None):
+    """-> (url, expected sha256): the pinned release, or PSC_CLOUDFLARED_URL with its own PSC_CLOUDFLARED_SHA256."""
+    env = os.environ if env is None else env
+    url = (env.get("PSC_CLOUDFLARED_URL") or "").strip()
+    if not url:
+        return CLOUDFLARED_URL, CLOUDFLARED_SHA256
+    sha = (env.get("PSC_CLOUDFLARED_SHA256") or "").strip().lower()
+    if not SHA_RE.match(sha):
+        raise VerifyError("PSC_CLOUDFLARED_URL needs PSC_CLOUDFLARED_SHA256, the build's 64-character SHA-256")
+    if not url.startswith("https://"):
+        raise VerifyError("PSC_CLOUDFLARED_URL must be https://")
+    return url, sha
 
 
-def _download(url, target):
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def install(target, fetch, expected):
+    """fetch(tmp path) writes the download; it is checked against expected before it is moved into place and made
+    executable. -> target. VerifyError (the file removed) on a mismatch."""
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".part")
-    with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as f:
-        while True:
-            chunk = r.read(1 << 20)
-            if not chunk:
-                break
-            f.write(chunk)
+    tmp.unlink(missing_ok=True)
+    fetch(tmp)
+    got = sha256_of(tmp)
+    if got != expected:
+        tmp.unlink(missing_ok=True)
+        raise VerifyError(f"cloudflared download has SHA-256 {got}, expected {expected}: not used")
     tmp.replace(target)
-
-
-def ensure_binary(kind):
-    """-> the path of cloudflared or ngrok, downloading it the first time."""
-    target = BIN_DIR / kind
-    if target.is_file():
-        return target
-    print(f"tunnel: downloading {kind}", flush=True)
-    if kind == "cloudflared":
-        _download(CLOUDFLARED_URL, target)
-    else:
-        archive = BIN_DIR / "ngrok.tgz"
-        _download(NGROK_URL, archive)
-        with tarfile.open(archive) as t:
-            member = t.getmember("ngrok")
-            if not member.isfile():
-                raise RuntimeError("the ngrok archive does not hold a plain ngrok file")
-            with t.extractfile(member) as src, open(target, "wb") as dst:
-                dst.write(src.read())
-        archive.unlink()
     target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return target
 
 
-def open_tunnel(kind, port, timeout=90, binary=None, env=None):
-    """Start the tunnel; -> (process, public https URL). RuntimeError when no address shows up within timeout s."""
-    if kind == "ngrok" and not (env or os.environ).get("NGROK_AUTHTOKEN"):
-        raise RuntimeError("ngrok needs a Colab secret NGROK_AUTHTOKEN (or use the cloudflared tunnel)")
-    binary = binary or ensure_binary(kind)
-    find = find_cloudflared_url if kind == "cloudflared" else find_ngrok_url
-    proc = subprocess.Popen(tunnel_command(kind, port, binary), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+def _fetch(url):
+    def write(path):
+        with urllib.request.urlopen(url, timeout=120) as r, open(path, "wb") as f:
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+    return write
+
+
+def ensure_binary(env=None):
+    """-> the path of a verified cloudflared, downloading it the first time (and again if the file on disk differs)."""
+    url, expected = source(env)
+    target = BIN_DIR / "cloudflared"
+    if target.is_file() and sha256_of(target) == expected:
+        return target
+    print(f"tunnel: downloading cloudflared {CLOUDFLARED_VERSION if url == CLOUDFLARED_URL else '(custom build)'}", flush=True)
+    return install(target, _fetch(url), expected)
+
+
+def open_tunnel(port, timeout=90, binary=None, env=None):
+    """Start the quick tunnel; -> (process, public https URL). RuntimeError when no address shows up within timeout s."""
+    binary = binary or ensure_binary(env)
+    proc = subprocess.Popen(tunnel_command(port, binary), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, bufsize=1, env=env)
     found, seen = [], []
     ready = threading.Event()
@@ -99,18 +117,18 @@ def open_tunnel(kind, port, timeout=90, binary=None, env=None):
             seen.append(line.rstrip())
             del seen[:-20]
             if not found:
-                url = find(line)
+                url = find_cloudflared_url(line)
                 if url:
                     found.append(url)
                     ready.set()
         ready.set()
 
-    threading.Thread(target=drain, daemon=True, name=f"{kind}-log").start()
+    threading.Thread(target=drain, daemon=True, name="cloudflared-log").start()
     deadline = time.time() + timeout
     while not ready.wait(0.5):
         if time.time() > deadline:
             break
     if not found:
         proc.terminate()
-        raise RuntimeError(f"{kind} printed no address within {timeout} s. Its last lines:\n" + "\n".join(seen))
+        raise RuntimeError(f"cloudflared printed no address within {timeout} s. Its last lines:\n" + "\n".join(seen))
     return proc, found[0]

@@ -86,6 +86,11 @@ def node_dir(url):
     return url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
 
 
+def has_commit(repo_dir, commit):
+    return subprocess.run(["git", "-C", str(repo_dir), "cat-file", "-e", f"{commit}^{{commit}}"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
 def run(cmd, **kw):
     print("$", " ".join(str(c) for c in cmd), flush=True)
     subprocess.run([str(c) for c in cmd], check=True, **kw)
@@ -112,6 +117,8 @@ def install_nodes(comfy, work, repo=REPO):
         d = nodes / node_dir(url)
         if not d.is_dir():
             run(["git", "clone", "-q", url, d])
+        elif not has_commit(d, commit):              # an older clone: fetch the pinned commit first
+            run(["git", "-C", d, "fetch", "-q", "origin", commit])
         run(["git", "-C", d, "checkout", "-q", commit])
         pip_requirements(d / "requirements.txt", work)
     run([sys.executable, "-m", "pip", "install", "-q", "--no-deps", "-r", repo / "docker" / "requirements-extra.txt"])

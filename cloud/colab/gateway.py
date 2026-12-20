@@ -4,10 +4,13 @@
 
 The tunnel points at this gateway, never at ComfyUI. The order is the contract, as in docker/Caddyfile:
   no valid "Authorization: Bearer <token>"            -> 401 (checked in constant time)
-  a valid token, but a path Pixel Studio does not use -> 404 (the ComfyUI page, the Manager, settings, ...)
+  a valid token, but a path Sprite Studio does not use -> 404 (the ComfyUI page, the Manager, settings, user files, ...)
   else                                                -> proxied to ComfyUI, bodies streamed both ways, the WebSocket too
+  ComfyUI down or failing before an answer started   -> 502
 
-Every allowed path is also allowed under /api, which ComfyUI serves as well. The Authorization header is not passed on.
+The path is checked as sent (raw) and after every round of %-decoding: "..", "//", a backslash or a control character in
+any form is refused. Every allowed path is also allowed under /api, which ComfyUI serves as well. The Authorization
+header, the hop-by-hop headers and any header named in Connection are not passed on; repeated headers are kept.
 Needs aiohttp, which ComfyUI itself installs.
 """
 import argparse
@@ -16,14 +19,17 @@ import hmac
 import os
 import re
 import sys
+from urllib.parse import unquote
 
-from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
+from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
+from multidict import CIMultiDict
 
 TOKEN_ENV = "PSC_COLAB_TOKEN"
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]{16,256}$")
 CHUNK = 256 * 1024
 
-# Path -> the methods allowed on it. A path ending in "/" is a prefix (anything below it).
+# Path -> the methods allowed on it. A path ending in "/" is a prefix (anything below it). Exactly what Sprite Studio's
+# ComfyUI client calls (webapp/app/comfy_client.py, ops.py): no /userdata, no /manager, no /settings, no page.
 ALLOW = {
     "/prompt": ("GET", "POST"),
     "/history": ("GET", "POST"),
@@ -40,11 +46,10 @@ ALLOW = {
     "/models": ("GET",),
     "/models/": ("GET",),
     "/spritestudio/": ("GET", "POST"),
-    "/userdata": ("GET",),          # read only: listing and reading saved workflows
-    "/userdata/": ("GET",),
 }
-HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding",
-       "upgrade", "host", "authorization", "content-length"}
+HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer",
+       "transfer-encoding", "upgrade", "host", "authorization", "content-length"}
+BAD = re.compile(r"[\x00-\x1f\x7f\\]")
 
 
 def token_ok(header, token):
@@ -55,9 +60,28 @@ def token_ok(header, token):
     return scheme.lower() == "bearer" and hmac.compare_digest(got.strip().encode(), token.encode())
 
 
-def allowed(method, path):
-    """Is this request one Pixel Studio makes? path without the query string."""
-    if ".." in path or "//" in path or "\\" in path:
+def forms(raw_path, rounds=5):
+    """The raw path and each %-decoding of it until it stops changing (so %252e%252e is seen as ..)."""
+    out, cur = [raw_path], raw_path
+    for _ in range(rounds):
+        nxt = unquote(cur)
+        if nxt == cur:
+            break
+        out.append(nxt)
+        cur = nxt
+    return out
+
+
+def path_safe(raw_path):
+    for p in forms(raw_path):
+        if BAD.search(p) or "//" in p or any(seg in ("..", ".") for seg in p.split("/")):
+            return False
+    return True
+
+
+def allowed(method, path, raw_path=None):
+    """Is this request one Sprite Studio makes? path: decoded, without the query string; raw_path: as sent."""
+    if not path_safe(raw_path if raw_path is not None else path) or not path_safe(path):
         return False
     if path == "/api" or path.startswith("/api/"):
         path = path[4:] or "/"
@@ -68,8 +92,14 @@ def allowed(method, path):
     return False
 
 
-def _forward_headers(headers):
-    return {k: v for k, v in headers.items() if k.lower() not in HOP}
+def forward_headers(headers):
+    """The headers to pass on: no hop-by-hop ones, none named in Connection, no Authorization; repeats kept."""
+    named = {h.strip().lower() for v in headers.getall("Connection", []) for h in v.split(",") if h.strip()}
+    out = CIMultiDict()
+    for k, v in headers.items():
+        if k.lower() not in HOP and k.lower() not in named:
+            out.add(k, v)
+    return out
 
 
 def make_app(token, upstream="http://127.0.0.1:8188"):
@@ -88,11 +118,10 @@ def make_app(token, upstream="http://127.0.0.1:8188"):
     async def handle(request):
         if not token_ok(request.headers.get("Authorization", ""), token):
             return web.Response(status=401, text="unauthorized", headers={"WWW-Authenticate": "Bearer"})
-        path = request.rel_url.path
-        if not allowed(request.method, path):
+        if not allowed(request.method, request.rel_url.path, request.rel_url.raw_path):
             return web.Response(status=404, text="not found")
         target = upstream + request.rel_url.raw_path_qs
-        if path in ("/ws", "/api/ws") and request.headers.get("Upgrade", "").lower() == "websocket":
+        if request.rel_url.path in ("/ws", "/api/ws") and request.headers.get("Upgrade", "").lower() == "websocket":
             return await _websocket(request, app["session"], target)
         return await _http(request, app["session"], target)
 
@@ -101,15 +130,16 @@ def make_app(token, upstream="http://127.0.0.1:8188"):
 
 
 async def _http(request, session, target):
-    headers = _forward_headers(request.headers)
+    headers = forward_headers(request.headers)
     data = None
     if request.body_exists:
         if request.content_length is not None:
             headers["Content-Length"] = str(request.content_length)
         data = request.content.iter_chunked(CHUNK)
+    resp = None
     try:
         async with session.request(request.method, target, headers=headers, data=data, allow_redirects=False) as up:
-            resp = web.StreamResponse(status=up.status, reason=up.reason, headers=_forward_headers(up.headers))
+            resp = web.StreamResponse(status=up.status, reason=up.reason, headers=forward_headers(up.headers))
             if up.content_length is not None:
                 resp.content_length = up.content_length
             await resp.prepare(request)
@@ -117,30 +147,44 @@ async def _http(request, session, target):
                 await resp.write(chunk)
             await resp.write_eof()
             return resp
-    except (OSError, asyncio.TimeoutError) as e:
-        return web.Response(status=502, text=f"ComfyUI did not answer: {type(e).__name__}")
+    except (ClientError, OSError, asyncio.TimeoutError) as e:
+        if resp is None or not resp.prepared:
+            return web.Response(status=502, text=f"ComfyUI did not answer: {type(e).__name__}")
+        if request.transport is not None:       # mid-answer: cut the connection, never pretend the answer ended well
+            request.transport.close()
+        return resp
 
 
 async def _websocket(request, session, target):
+    try:                                        # upstream first: a dead ComfyUI gives a 502, not a 101 then a close
+        ws_up = await session.ws_connect(target.replace("http", "ws", 1), max_msg_size=0)
+    except (ClientError, OSError, asyncio.TimeoutError) as e:
+        return web.Response(status=502, text=f"ComfyUI did not answer: {type(e).__name__}")
     ws_in = web.WebSocketResponse(max_msg_size=0, autoping=True)
-    await ws_in.prepare(request)
     try:
-        async with session.ws_connect(target.replace("http", "ws", 1), max_msg_size=0) as ws_up:
-            async def pump(src, dst):
-                async for msg in src:
-                    if msg.type == WSMsgType.TEXT:
-                        await dst.send_str(msg.data)
-                    elif msg.type == WSMsgType.BINARY:
-                        await dst.send_bytes(msg.data)
-                    elif msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED, WSMsgType.ERROR):
-                        break
-            tasks = [asyncio.ensure_future(pump(ws_in, ws_up)), asyncio.ensure_future(pump(ws_up, ws_in))]
+        await ws_in.prepare(request)
+
+        async def pump(src, dst):
+            async for msg in src:
+                if msg.type == WSMsgType.TEXT:
+                    await dst.send_str(msg.data)
+                elif msg.type == WSMsgType.BINARY:
+                    await dst.send_bytes(msg.data)
+                elif msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED, WSMsgType.ERROR):
+                    break
+
+        tasks = [asyncio.ensure_future(pump(ws_in, ws_up)), asyncio.ensure_future(pump(ws_up, ws_in))]
+        try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
             for t in tasks:
                 t.cancel()
-    except (OSError, asyncio.TimeoutError):
+            await asyncio.gather(*tasks, return_exceptions=True)
+    except (ClientError, OSError, asyncio.TimeoutError):
         pass
-    await ws_in.close()
+    finally:
+        await ws_up.close()
+        await ws_in.close()
     return ws_in
 
 
