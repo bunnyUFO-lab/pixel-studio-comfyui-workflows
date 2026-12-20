@@ -13,6 +13,7 @@ PSC_CLOUDFLARED_URL may point at another build only together with PSC_CLOUDFLARE
 cloudflared's output is read on a background thread for as long as it runs, so the pipe never fills up.
 """
 import hashlib
+import hmac
 import os
 import re
 import stat
@@ -73,9 +74,13 @@ def install(target, fetch, expected):
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".part")
     tmp.unlink(missing_ok=True)
-    fetch(tmp)
-    got = sha256_of(tmp)
-    if got != expected:
+    try:
+        fetch(tmp)
+        got = sha256_of(tmp)
+    except BaseException:                       # an interrupted download (or Ctrl+C) leaves no partial file behind
+        tmp.unlink(missing_ok=True)
+        raise
+    if not hmac.compare_digest(got, expected):
         tmp.unlink(missing_ok=True)
         raise VerifyError(f"cloudflared download has SHA-256 {got}, expected {expected}: not used")
     tmp.replace(target)
@@ -98,7 +103,7 @@ def ensure_binary(env=None):
     """-> the path of a verified cloudflared, downloading it the first time (and again if the file on disk differs)."""
     url, expected = source(env)
     target = BIN_DIR / "cloudflared"
-    if target.is_file() and sha256_of(target) == expected:
+    if target.is_file() and hmac.compare_digest(sha256_of(target), expected):
         return target
     print(f"tunnel: downloading cloudflared {CLOUDFLARED_VERSION if url == CLOUDFLARED_URL else '(custom build)'}", flush=True)
     return install(target, _fetch(url), expected)
@@ -130,5 +135,10 @@ def open_tunnel(port, timeout=90, binary=None, env=None):
             break
     if not found:
         proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=10)
         raise RuntimeError(f"cloudflared printed no address within {timeout} s. Its last lines:\n" + "\n".join(seen))
     return proc, found[0]

@@ -61,19 +61,23 @@ def token_ok(header, token):
 
 
 def forms(raw_path, rounds=5):
-    """The raw path and each %-decoding of it until it stops changing (so %252e%252e is seen as ..)."""
+    """(the raw path and each %-decoding of it, True when decoding stopped changing it within rounds). %252e%252e is seen
+    as .. in the third form."""
     out, cur = [raw_path], raw_path
     for _ in range(rounds):
         nxt = unquote(cur)
         if nxt == cur:
-            break
+            return out, True
         out.append(nxt)
         cur = nxt
-    return out
+    return out, unquote(cur) == cur
 
 
 def path_safe(raw_path):
-    for p in forms(raw_path):
+    found, settled = forms(raw_path)
+    if not settled:                              # still changing after the last round: refuse rather than guess
+        return False
+    for p in found:
         if BAD.search(p) or "//" in p or any(seg in ("..", ".") for seg in p.split("/")):
             return False
     return True

@@ -99,6 +99,16 @@ with tempfile.TemporaryDirectory() as d:
     except tunnel.VerifyError:
         check(not target.exists() and not target.with_name("cloudflared.part").exists(),
               "a download with the wrong SHA-256 is refused and deleted, never made executable")
+    def interrupted(p):
+        p.write_bytes(b"half a bin")
+        raise OSError("connection reset mid-download")
+
+    try:
+        tunnel.install(target, interrupted, hashlib.sha256(good).hexdigest())
+        check(False, "an interrupted download is refused")
+    except OSError:
+        check(not target.exists() and not target.with_name("cloudflared.part").exists(),
+              "an interrupted download leaves no .part file and no binary")
     tunnel.install(target, lambda p: p.write_bytes(good), hashlib.sha256(good).hexdigest())
     check(target.read_bytes() == good and (os.name == "nt" or target.stat().st_mode & _stat.S_IXUSR),
           "a download with the right SHA-256 is installed and made executable")
@@ -191,6 +201,9 @@ async def main():
             async with s.get(yarl.URL(base + raw, encoded=True), headers=auth) as r:
                 await r.read()
             check(r.status in (400, 404), f"a traversal or control character in any decoding is refused: {raw} ({r.status})")
+        deep = "/history/%" + "25" * 6 + "2e"            # %252525...2e: still changes after the last decoding round
+        check(not gateway.path_safe(deep) and not gateway.path_safe("/history/%25252525252e") and gateway.path_safe("/history/a%2520b"),
+              "path_safe(): a path still changing after the last decoding round is refused; ordinary encoding is fine")
         check(not gateway.allowed("GET", "/history/x", "/history/%252e%252e") and gateway.allowed("GET", "/history/x", "/history/x"),
               "allowed(): the raw path is checked too, every round of decoding")
         check(len(SEEN) == n0, "  none of the refused requests reached ComfyUI")
