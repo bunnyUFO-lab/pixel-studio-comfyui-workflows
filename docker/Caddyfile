@@ -4,7 +4,7 @@
 :8080 {
 	@authed header Authorization "Bearer {$PSC_TOKEN}"
 
-	@allowed path /prompt /history /history/* /view /upload/image /object_info /object_info/* /ws /queue /interrupt /system_stats /pixelstudio/* /api/prompt /api/history /api/history/* /api/view /api/upload/image /api/object_info /api/object_info/* /api/ws /api/queue /api/interrupt /api/system_stats /api/pixelstudio/*
+	@allowed path /prompt /history /history/* /view /upload/image /object_info /object_info/* /ws /queue /interrupt /system_stats /spritestudio/* /api/prompt /api/history /api/history/* /api/view /api/upload/image /api/object_info /api/object_info/* /api/ws /api/queue /api/interrupt /api/system_stats /api/spritestudio/*
 
 	handle @authed {
 		handle @allowed {
