@@ -1,4 +1,4 @@
-"""Set up ComfyUI for Pixel Studio on a Google Colab GPU runtime (the notebook Pixel Studio serves runs this; README.md).
+"""Set up ComfyUI for Pixel Studio on a Google Colab GPU runtime (Pixel Studio runs this there; README.md).
 
     python cloud/colab/setup.py [--comfy /content/ComfyUI] [--models sprite|starter|pixel|<workflow,...>]
                                 [--models-dir /content/models] [--comfyui-ref v0.41.3]

@@ -4,7 +4,7 @@
 for when you have no local GPU or it is busy. Models are downloaded inside Modal, and the server scales to zero when
 idle, so you pay only while it runs.
 
-For a Google Colab GPU instead (generation only, set up from a notebook Pixel Studio serves), see
+For a Google Colab GPU instead (generation only, started by Pixel Studio), see
 [colab/README.md](colab/README.md).
 
 ## Setup
