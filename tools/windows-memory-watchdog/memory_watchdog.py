@@ -275,10 +275,11 @@ def gpu_state(seen, cfg, log, now=None):
     after = gpu_use.step(before, seen, time.time() if now is None else now, cfg["gpu_use_percent"])
     if after != before:
         state.set("gpu-use", after)
+    program = gpu_use.title(after["program"])
     if after["program"] != before.get("program", ""):
-        log.info(f"{after['program']} uses the GPU: Sprite Studio leaves this PC alone" if after["program"]
-                 else f"{before['program']} no longer uses the GPU")
-    return after["program"]
+        log.info(f"{program} uses the GPU: Sprite Studio leaves this PC alone" if program
+                 else f"{gpu_use.title(before['program'])} no longer uses the GPU")
+    return program
 
 
 _counters = None
@@ -360,8 +361,8 @@ def status(cfg):
         counters.read()
         time.sleep(2)
         seen = sorted(counters.read().items(), key=lambda p: -p[1][0])[:3]
-        print(f"Other programs on the GPU now: {', '.join(f'{n} {pct:.0f}%' for n, (pct, _) in seen)} "
-              f"(one at {cfg['gpu_use_percent']}% keeps Sprite Studio's jobs away; now: {State().last.get('gpu-use', {}).get('program') or 'none'})")
+        print(f"Other programs on the GPU now: {', '.join(f'{gpu_use.title(n)} {pct:.0f}%' for n, (pct, _) in seen)} "
+              f"(one at {cfg['gpu_use_percent']}% keeps Sprite Studio's jobs away; now: {gpu_use.title(State().last.get('gpu-use', {}).get('program', '')) or 'none'})")
 
 
 def run(cfg, log):

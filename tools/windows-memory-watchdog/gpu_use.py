@@ -29,8 +29,9 @@ GIB = 1024 ** 3
 
 
 def programs(engines, memory, names):
-    """{program: (percent, gb)} on the GPU that holds the most memory (not a second, built-in one). engines and memory:
-    [(counter instance, value)]; names: {pid: program}. A process counts with its busiest engine, as in Task Manager."""
+    """{"program/pid": (percent, gb)} on the GPU that holds the most memory (not a second, built-in one). engines and memory:
+    [(counter instance, value)]; names: {pid: program}. A process counts with its busiest engine, as in Task Manager, and by
+    itself: a browser's other windows say nothing about the one that played a game."""
     held, load = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
     for instance, v in memory:
         m = MEMORY.match(instance)
@@ -47,14 +48,13 @@ def programs(engines, memory, names):
     for pid in set(held[gpu]) | set(load):
         name = names.get(pid)
         if name and name.lower() not in IGNORED:
-            pct, gb = out.get(name, (0, 0))
-            out[name] = pct + max(load[pid].values(), default=0), gb + held[gpu][pid] / GIB
+            out[f"{name}/{pid}"] = max(load[pid].values(), default=0), held[gpu][pid] / GIB
     return out
 
 
 def step(state, seen, now, start):
     """state: {"program", "last", "hot"} from the reading before ({} at first); seen: programs(); start: gpu_use_percent.
-    -> the new state. "program" is the one that needs the GPU, or ""."""
+    -> the new state. "program" is the one that needs the GPU ("program/pid", title() is its name), or ""."""
     program, last, before = state.get("program", ""), state.get("last", 0), state.get("hot", {})
     if program:
         pct, gb = seen.get(program, (0, 0))
@@ -66,6 +66,10 @@ def step(state, seen, now, start):
         program = next((n for n in hot if 0 <= now - before.get(n, 0) <= AGAIN_SECONDS), "")
         last = now if program else 0
     return {"program": program, "last": last, "hot": {n: now for n in hot}}
+
+
+def title(program):
+    return program.rpartition("/")[0]
 
 
 # ----------------------------------------------------------------- Windows

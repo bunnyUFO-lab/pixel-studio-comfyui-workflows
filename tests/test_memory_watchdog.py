@@ -52,7 +52,7 @@ try:
     check(state.due("idle-check", 5) and not state.due("idle-check", 5), "a check is due once per its interval")
     lines = []
     log = type("Log", (), {"info": staticmethod(lines.append)})
-    said = [mw.gpu_state(seen, cfg, log, now) for now, seen in ((1000, {"Game": (80, 5)}), (1010, {"Game": (80, 5)}), (1020, {}), (1080, {}))]
+    said = [mw.gpu_state(seen, cfg, log, now) for now, seen in ((1000, {"Game/10": (80, 5)}), (1010, {"Game/10": (80, 5)}), (1020, {}), (1080, {}))]
     check(said == ["", "Game", "Game", ""] and len(lines) == 2 and lines[0].startswith("Game uses the GPU"),
           f"the GPU's user is remembered between runs, and logged when it changes {lines}")
 finally:
@@ -126,7 +126,7 @@ seen = gu.programs([(f"pid_10_{G}_eng_0_engtype_3D", 40), (f"pid_10_{G}_eng_5_en
                     (f"pid_20_{G}_eng_0_engtype_Cuda", 99), (f"pid_30_{G}_eng_0_engtype_3D", 30), (f"pid_40_{G}_eng_3_engtype_VideoDecode", 60),
                     (f"pid_10_{OTHER}_eng_0_engtype_3D", 90), (f"pid_99_{G}_eng_0_engtype_3D", 90)],
                    [(f"pid_10_{G}", 4 * gu.GIB), (f"pid_20_{G}", 15 * gu.GIB), (f"pid_40_{OTHER}", 0)], names)
-check(seen == {"Game": (45, 4)}, f"a program's GPU use: its busiest engine, all its processes; not ComfyUI, the desktop or video {seen}")
+check(seen == {"Game/10": (40, 4), "Game/11": (5, 0)}, f"a program's GPU use: its busiest engine; not ComfyUI, the desktop or video {seen}")
 check(gu.programs([], [], names) == {}, "  no counters, no programs")
 
 
