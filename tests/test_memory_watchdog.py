@@ -104,9 +104,13 @@ def smi(out=None, error=None):
     return run
 
 
-check(route.gpu_free_mb(smi("20424\n")) == 20424, "gpu_free_mb: what nvidia-smi calls free")
-check([route.gpu_free_mb(smi(o)) for o in ("", "[N/A]\n")] == [None, None]
-      and [route.gpu_free_mb(smi(error=e)) for e in (FileNotFoundError(), subprocess.TimeoutExpired("nvidia-smi", 2), subprocess.CalledProcessError(9, "nvidia-smi"))] == [None] * 3,
+check(route.gpu_free_mb(run=smi("20424\n")) == 20424, "gpu_free_mb: what nvidia-smi calls free")
+for cache, want, what in (([6000, 6000], 14000, "what PyTorch only caches is free too"), ([6000, 0], 8000, "a cache given back meanwhile counts once"),
+                          ([0, 6000], 8000, "nor does one that grew meanwhile")):
+    left = [c * MB for c in cache]
+    check(route.gpu_free_mb(lambda: left.pop(0), smi("8000\n")) == want, f"  {what}")
+check([route.gpu_free_mb(run=smi(o)) for o in ("", "[N/A]\n")] == [None, None]
+      and [route.gpu_free_mb(run=smi(error=e)) for e in (FileNotFoundError(), subprocess.TimeoutExpired("nvidia-smi", 2), subprocess.CalledProcessError(9, "nvidia-smi"))] == [None] * 3,
       "  no nvidia-smi, a slow, failing or odd one: None")
 
 print(f"{sum(RESULTS)}/{len(RESULTS)} passed")
