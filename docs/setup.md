@@ -39,6 +39,12 @@ models it has loaded, Ollama and its models, the Windows desktop and other apps.
 `python %LOCALAPPDATA%\memory-watchdog\memory_watchdog.py --status` to see it now; the log gets the same breakdown
 whenever less than 1.5 GB of VRAM is free. It never frees VRAM itself: `POST /free {"unload_models": true}` does.
 
+The watchdog also notices when another program, such as a game, uses a quarter of the GPU or more for about 20 seconds
+(`gpu_use_percent`, 0 turns it off), and tells ComfyUI (`/spritestudio/gpu_use`). Sprite Studio then sends this PC no
+jobs and puts a running one back in its queue, until about a minute after the program stops using the GPU, or 10 minutes
+for one that keeps its graphics memory, like a paused game. ComfyUI's own work, the desktop, Ollama and video playback
+don't count. Run `install.ps1` again to update an installed watchdog.
+
 ## Linux or a cloud GPU
 
 Any Linux machine with an NVIDIA GPU, Docker, the

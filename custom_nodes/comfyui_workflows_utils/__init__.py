@@ -144,4 +144,5 @@ NODE_DISPLAY_NAME_MAPPINGS = {
 }
 
 from . import cleanup  # noqa: E402,F401  - registers POST /spritestudio/forget (Sprite Studio's job cleanup)
+from . import gpu_use  # noqa: E402,F401  - registers /spritestudio/gpu_use (a game on the PC: the memory watchdog says so)
 from . import memory  # noqa: E402,F401  - registers GET /spritestudio/loaded_models (the memory watchdog's VRAM view)
