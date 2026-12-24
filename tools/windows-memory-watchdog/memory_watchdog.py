@@ -23,6 +23,9 @@ It also keeps an eye on the GPU, read-only: when its free memory falls below vra
 holds the VRAM (ComfyUI's VM and the models ComfyUI has loaded, Ollama and its models, the Windows
 desktop, other apps), at most once per QUIET_MINUTES. It never frees VRAM itself.
 
+And it notices when another program, such as a game, needs the GPU, and tells ComfyUI, so that Sprite Studio leaves
+the PC alone meanwhile (gpu_use.py).
+
 Settings: config.json beside the installed copy (keys as in DEFAULTS) overrides the defaults.
 Log: %LOCALAPPDATA%\\memory-watchdog\\watchdog.log, one line per action, rotated at 256 KB.
 
@@ -39,6 +42,8 @@ import time
 import urllib.error
 import urllib.request
 
+import gpu_use
+
 DEFAULTS = {
     "free_below_gb": 4.0,   # act when Windows' available RAM is below this
     "min_cache_gb": 2.0,    # ...and the VM holds at least this much droppable file cache
@@ -46,6 +51,7 @@ DEFAULTS = {
     "idle_cache_gb": 3.0,   # ...and the VM holds at least this much cache
     "distro": "docker-desktop",
     "vram_below_gb": 1.5,   # log who holds the GPU's memory when less than this is free
+    "gpu_use_percent": 25,  # another program using this much of the GPU keeps Sprite Studio's jobs away (0 = off)
     "comfy_url": "http://127.0.0.1:8188",
     "ollama_url": "http://127.0.0.1:11434",
 }
@@ -262,6 +268,33 @@ def check_vram(cfg, log):
         log.info(vram_line(vram_report(cfg, gpu)))
 
 
+def gpu_state(seen, cfg, log, now=None):
+    """Takes one gpu_use reading -> the program that needs the GPU, or "". Kept in state.json, since a run lasts a minute."""
+    state = State()
+    before = state.last.get("gpu-use", {})
+    after = gpu_use.step(before, seen, time.time() if now is None else now, cfg["gpu_use_percent"])
+    if after != before:
+        state.set("gpu-use", after)
+    program = gpu_use.title(after["program"])
+    if after["program"] != before.get("program", ""):
+        log.info(f"{program} uses the GPU: Sprite Studio leaves this PC alone" if program
+                 else f"{gpu_use.title(before['program'])} no longer uses the GPU")
+    return program
+
+
+_counters = None
+
+
+def check_gpu_use(cfg, log):
+    global _counters
+    if not cfg["gpu_use_percent"]:
+        return
+    _counters = _counters or gpu_use.Counters()
+    seen = _counters.read()
+    if seen is not None:                         # None: a run's first look, which only starts the clock
+        gpu_use.tell(cfg["comfy_url"], gpu_state(seen, cfg, log))
+
+
 def load_config():
     cfg = dict(DEFAULTS)
     try:
@@ -323,6 +356,13 @@ def status(cfg):
         print("Idle drop: off (idle_minutes is 0)")
     print("Would drop the cache now." if running and should_drop(free, cache, cfg) else "Nothing to do now.")
     print("\n".join(vram_status(vram_report(cfg), cfg)))
+    if cfg["gpu_use_percent"]:
+        counters = gpu_use.Counters()
+        counters.read()
+        time.sleep(2)
+        seen = sorted(counters.read().items(), key=lambda p: -p[1][0])[:3]
+        print(f"Other programs on the GPU now: {', '.join(f'{gpu_use.title(n)} {pct:.0f}%' for n, (pct, _) in seen)} "
+              f"(one at {cfg['gpu_use_percent']}% keeps Sprite Studio's jobs away; now: {gpu_use.title(State().last.get('gpu-use', {}).get('program', '')) or 'none'})")
 
 
 def run(cfg, log):
@@ -379,7 +419,7 @@ def main():
     log = make_log()
     deadline = time.monotonic() + RUN_SECONDS   # a model load fills ~14 GB in under a minute: look every 10 s
     while True:
-        for check in (run, idle_reclaim, check_vram):
+        for check in (check_gpu_use, run, idle_reclaim, check_vram):
             try:
                 check(cfg, log)
             except Exception as e:  # never crash silently or loudly: log it, at most once per QUIET_MINUTES

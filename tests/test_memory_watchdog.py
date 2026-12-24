@@ -50,6 +50,11 @@ try:
     state.set("comfy-busy", 123.0)
     check(mw.State().last["comfy-busy"] == 123.0, "state survives between runs")
     check(state.due("idle-check", 5) and not state.due("idle-check", 5), "a check is due once per its interval")
+    lines = []
+    log = type("Log", (), {"info": staticmethod(lines.append)})
+    said = [mw.gpu_state(seen, cfg, log, now) for now, seen in ((1000, {"Game/10": (80, 5)}), (1010, {"Game/10": (80, 5)}), (1020, {}), (1080, {}))]
+    check(said == ["", "Game", "Game", ""] and len(lines) == 2 and lines[0].startswith("Game uses the GPU"),
+          f"the GPU's user is remembered between runs, and logged when it changes {lines}")
 finally:
     os.remove(os.path.join(mw.HOME, "state.json"))
     os.rmdir(mw.HOME)
@@ -112,6 +117,55 @@ for cache, want, what in (([6000, 6000], 14000, "what PyTorch only caches is fre
 check([route.gpu_free_mb(run=smi(o)) for o in ("", "[N/A]\n")] == [None, None]
       and [route.gpu_free_mb(run=smi(error=e)) for e in (FileNotFoundError(), subprocess.TimeoutExpired("nvidia-smi", 2), subprocess.CalledProcessError(9, "nvidia-smi"))] == [None] * 3,
       "  no nvidia-smi, a slow, failing or odd one: None")
+
+# ----------------------------------------------------------------- another program on the GPU (gpu_use.py)
+gu = mw.gpu_use
+G, OTHER = "luid_0x00000000_0x0000E5E5_phys_0", "luid_0x00000000_0x000112E4_phys_0"
+names = {10: "Game", 11: "Game", 20: "vmwp", 30: "dwm", 40: "player"}
+seen = gu.programs([(f"pid_10_{G}_eng_0_engtype_3D", 40), (f"pid_10_{G}_eng_5_engtype_Compute_0", 30), (f"pid_11_{G}_eng_0_engtype_3D", 5),
+                    (f"pid_20_{G}_eng_0_engtype_Cuda", 99), (f"pid_30_{G}_eng_0_engtype_3D", 30), (f"pid_40_{G}_eng_3_engtype_VideoDecode", 60),
+                    (f"pid_10_{OTHER}_eng_0_engtype_3D", 90), (f"pid_99_{G}_eng_0_engtype_3D", 90)],
+                   [(f"pid_10_{G}", 4 * gu.GIB), (f"pid_20_{G}", 15 * gu.GIB), (f"pid_40_{OTHER}", 0)], names)
+check(seen == {"Game/10": (40, 4), "Game/11": (5, 0)}, f"a program's GPU use: its busiest engine; not ComfyUI, the desktop or video {seen}")
+check(gu.programs([], [], names) == {}, "  no counters, no programs")
+
+
+def play(*readings, state=None):
+    """[(seconds later, percent, gb)] -> the program after each"""
+    state, now, out = state or {}, 0, []
+    for wait, pct, gb in readings:
+        now += wait
+        state = gu.step(state, {"Game": (pct, gb)} if gb else {}, 1000 + now, 25)
+        out.append(state["program"])
+    return out
+
+
+check(play((0, 60, 4), (10, 60, 4)) == ["", "Game"], "a game counts at the second busy reading")
+check(play((0, 60, 1), (10, 5, 1), (10, 60, 1)) == ["", "", ""], "  a short burst doesn't, nor two with a pause between")
+check(play((0, 60, 1), (30, 60, 1), (90, 60, 1)) == ["", "Game", "Game"], "  the gap between two runs of the task doesn't matter")
+check(play((0, 24, 4), (10, 24, 4)) == ["", ""], "  light use doesn't count")
+check(play((0, 60, 4), (10, 60, 4), (50, 0, 0), (9, 0, 0), (1, 0, 0)) == ["", "Game", "Game", "Game", ""], "it stops counting a minute after it closed")
+check(play((0, 60, 4), (10, 60, 4), (300, 0, 4), (290, 0, 4), (10, 0, 4)) == ["", "Game", "Game", "Game", ""], "  a paused one after ten minutes")
+check(play((0, 60, 4), (10, 60, 4), (50, 12, 4), (590, 0, 4)) == ["", "Game", "Game", "Game"], "  a calm scene starts that wait again")
+two = gu.step({"program": "Game", "last": 900, "hot": {"Unity": 990}}, {"Unity": (50, 3)}, 1000, 25)
+check(two["program"] == "Unity", "when one stops, another that is busy takes its place")
+check(gu.step({"program": "Game", "last": 5000, "hot": {}}, {}, 1000, 25)["program"] == "", "a clock set back doesn't keep it for ever")
+
+spec = importlib.util.spec_from_file_location("gpu_use_route", os.path.join(ROOT, "custom_nodes", "comfyui_workflows_utils", "gpu_use.py"))
+gr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gr)
+clock = [100.0]
+use = gr.GpuUse(lambda: clock[0])
+check(use.get() == {"program": "", "age": None}, "the route knows nothing before the first post")
+check(use.post({"program": "Game\n" + "x" * 99}) and use.get() == {"program": ("Game" + "x" * 99)[:60], "age": 0.0}, "  it keeps a clean, short name")
+clock[0] += 12.34
+check(not use.post({"program": 5}) and not use.post([]) and use.get()["age"] == 12.3, "  a post that makes no sense changes nothing")
+if sys.platform == "win32":
+    try:
+        c = gu.Counters()
+        check(c.read() is None and isinstance(c.read(), dict), "Windows' counters can be read")
+    except OSError as e:
+        print(f"SKIP no GPU counters here ({e})")
 
 print(f"{sum(RESULTS)}/{len(RESULTS)} passed")
 sys.exit(0 if all(RESULTS) else 1)

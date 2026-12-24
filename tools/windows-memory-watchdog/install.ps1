@@ -1,5 +1,5 @@
 <#
-  Installs the ComfyUI memory watchdog on Windows: copies memory_watchdog.py to %LOCALAPPDATA%\memory-watchdog and
+  Installs the ComfyUI memory watchdog on Windows: copies the two .py files to %LOCALAPPDATA%\memory-watchdog and
   registers the "ComfyUI memory watchdog" scheduled task, which runs it at logon and then every minute through
   pythonw.exe, so no window ever opens. Run it again after editing the script or moving Python.
 
@@ -18,7 +18,7 @@ $Pythonw = Join-Path (Split-Path $Python) 'pythonw.exe'
 if (-not (Test-Path $Pythonw)) { throw "No pythonw.exe beside $Python; pass -Python with a python.exe that has one." }
 
 New-Item -ItemType Directory -Force $Dir | Out-Null
-Copy-Item (Join-Path $PSScriptRoot 'memory_watchdog.py') $Dir -Force
+Copy-Item (Join-Path $PSScriptRoot '*.py') $Dir -Force
 $Script = Join-Path $Dir 'memory_watchdog.py'
 
 $User = "$env:USERDOMAIN\$env:USERNAME"
@@ -32,7 +32,7 @@ $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
   -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -Priority 7
 $Principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
 $Description = "Drops the docker-desktop WSL VM's file cache when Windows runs short of RAM, so ComfyUI model loads " +
-  "do not stall, and once ComfyUI has been idle for 10 minutes. Never stops ComfyUI, Docker or WSL; runs through pythonw.exe, so no window opens. " +
+  "do not stall, and once ComfyUI has been idle for 10 minutes. Tells ComfyUI when another program needs the GPU. Never stops ComfyUI, Docker or WSL; runs through pythonw.exe, so no window opens. " +
   "Log: $Dir\watchdog.log. Undo: Unregister-ScheduledTask -TaskName '$TaskName'."
 
 Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Triggers -Settings $Settings -Principal $Principal `
