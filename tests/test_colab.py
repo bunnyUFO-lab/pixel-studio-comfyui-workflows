@@ -60,5 +60,16 @@ for w in colab_setup.MODEL_SETS["sprite"]:
 check({"diffusion_models/krea2_turbo_int8_convrot.safetensors", "text_encoders/qwen3vl_4b_int8_convrot.safetensors",
        "background_removal/birefnet.safetensors"} <= need, f"the sprite set downloads Krea 2, its encoder and BiRefNet ({len(need)} files)")
 
+need_all = set()
+for w in colab_setup.MODEL_SETS["all"]:
+    need_all |= set(models.required_models(models.select([w])[0]))
+check(need <= need_all and {
+    "diffusion_models/minimax-h3/minimax_h3_fl2va_pruned_w6a8.safetensors",
+    "text_encoders/minimax-h3/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "vae/minimax-h3/minimax_h3_video_vae_int8_convrot.safetensors",
+    "loras/minimax-h3/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+    "diffusion_models/qwen_image_2.1_int8_convrot.safetensors",
+} <= need_all, f"the all set downloads starter plus the four MiniMax H3 files ({len(need_all)} files)")
+
 print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")
 sys.exit(0 if all(RESULTS) else 1)
