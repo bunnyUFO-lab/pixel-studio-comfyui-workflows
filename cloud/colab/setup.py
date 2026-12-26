@@ -1,6 +1,6 @@
 """Set up ComfyUI for Pixel Studio on a Google Colab GPU runtime (Pixel Studio runs this there; README.md).
 
-    python cloud/colab/setup.py [--comfy /content/ComfyUI] [--models sprite|starter|animate|pixel|<workflow,...>]
+    python cloud/colab/setup.py [--comfy /content/ComfyUI] [--models sprite|starter|all|pixel|<workflow,...>]
                                 [--models-dir /content/models] [--comfyui-ref v0.41.3]
 
 The same recipe as docker/Dockerfile and cloud/modal_comfy.py, on the runtime's own Python:
@@ -28,11 +28,11 @@ SPRITE = ["pixel-art/prompt-to-pixel-krea2"]
 # cloud/modal_comfy.py STARTER: Z-Image sprites, pixelize and the Qwen sprite edits (a test keeps the two in step)
 MODAL_STARTER = ["pixel-art/image-to-pixel", "pixel-art/prompt-to-pixel", "pixel-art/sprite-edit", "pixel-art/sprite-edit-ref",
                  "pixel-art/sprite-edit-refs", "image-edit/qwen-edit"]
-ANIMATE = ["pixel-art/sprite-from-prompt-h3"]
+H3 = ["pixel-art/sprite-from-prompt-h3"]
 MODEL_SETS = {
     "sprite": SPRITE,                       # ~19 GB: Krea 2 int8 + Qwen3-VL 4B encoder + VAE + k2-pixel LoRAs + BiRefNet
     "starter": SPRITE + MODAL_STARTER,      # ~50 GB
-    "animate": ANIMATE,                     # ~36 GB: MiniMax H3 FL2VA w6a8 + Qwen3-VL 32B nvfp4 + VAE + 8-step turbo LoRA (L4/A100)
+    "all": SPRITE + MODAL_STARTER + H3,     # ~86 GB: starter plus MiniMax H3 FL2VA (L4/A100)
 }
 
 
